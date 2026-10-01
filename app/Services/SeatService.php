@@ -1,0 +1,270 @@
+<?php
+
+namespace App\Services;
+
+use App\Exceptions\DomainRuleViolation;
+use App\Exceptions\ErrorCode;
+use App\Models\Application;
+use App\Models\Capacity;
+use App\Models\Fee;
+use App\Models\User;
+
+/**
+ * المقاعد والرسوم (M05).
+ * المعادلة المعتمدة (S10): المتاح = السعة المعتمدة − المسجّلون − الحجوزات الفعّالة.
+ * قواعد المرجع:
+ * - القبول يستهلك مقعداً من السعة تلقائياً مرة واحدة («لا يُخصم حجز وتسجيل معاً»).
+ * - انتهاء الحجز يعيد المقعد إلى السعة تلقائياً دون إلغاء القرار، ويُقيّد ذلك في سجل التدقيق.
+ * - خفض السعة تحت الاشتغال الحالي يمنع ويُمرَّ باستثناء موثق.
+ * - التسجيل الفعلي بحادث حقيقي برقم تسجيل.
+ */
+class SeatService
+{
+    public function __construct(
+        private AuditLogService $audit,
+        private ApplicationService $applications,
+        private SettingService $settings,
+    ) {}
+
+    /** تصنيفات بنود الرسوم. */
+    public static function feeKinds(): array
+    {
+        return config('schoolfinder.seats.fee_kinds', []);
+    }
+
+    public static function feeKindLabel(string $kind): string
+    {
+        return self::feeKinds()[$kind] ?? $kind;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* المعادلة المعتمدة */
+    /* ------------------------------------------------------------------ */
+
+    /** المسجّلون (طلبات بحالة «مسجّل») لسطر السعة. */
+    public static function registeredFor(Capacity $capacity): int
+    {
+        return Application::query()
+            ->where('organization_id', $capacity->organization_id)
+            ->where('branch_id', $capacity->branch_id)
+            ->where('academic_year_id', $capacity->academic_year_id)
+            ->where('grade', $capacity->grade)
+            ->where('status', 'enrolled')
+            ->count();
+    }
+
+    /** الحجوزات الفعّالة (قرار «قبول» لم يُسجَّل بعد والحجز لم ينتهِ). */
+    public static function activeHoldsFor(Capacity $capacity): int
+    {
+        return Application::query()
+            ->where('organization_id', $capacity->organization_id)
+            ->where('branch_id', $capacity->branch_id)
+            ->where('academic_year_id', $capacity->academic_year_id)
+            ->where('grade', $capacity->grade)
+            ->where('status', 'decision')
+            ->where('decision_type', 'accept')
+            ->where('seat_hold_until', '>', now())
+            ->count();
+    }
+
+    /** الاشتغال الحالي = المسجّلون + الحجوزات الفعّالة (يستهلك المقعد مرة واحدة). */
+    public static function committedFor(Capacity $capacity): int
+    {
+        return self::registeredFor($capacity) + self::activeHoldsFor($capacity);
+    }
+
+    /** المتاح = المعتمدة − الاشتغال؛ القيمة السالبة = تعارض يتطلب معالجة. */
+    public static function availableFor(Capacity $capacity): int
+    {
+        return $capacity->approved - self::committedFor($capacity);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* تعديل السعة المعتمدة */
+    /* ------------------------------------------------------------------ */
+
+    public function updateCapacity(User $user, Capacity $capacity, int $approved, ?string $exceptionNote): Capacity
+    {
+        $committed = self::committedFor($capacity);
+
+        if ($approved < $committed) {
+            if (blank($exceptionNote)) {
+                throw DomainRuleViolation::make(ErrorCode::CAPACITY_BELOW_COMMITTED, [
+                    'approved' => __('messages.seats.capacity_below_committed'),
+                ]);
+            }
+
+            // الاستثناء الموثق: يُسمح بالخفض مع سجل تدقيق.
+            $capacity->update([
+                'approved' => $approved,
+                'exception_note' => $exceptionNote,
+            ]);
+
+            $this->audit->log(
+                'capacity.changed_exception',
+                'M05',
+                $capacity->getMorphClass(),
+                $capacity->id,
+                ['approved' => $capacity->getOriginal('approved')],
+                ['approved' => $approved, 'exception_note' => $exceptionNote],
+                $user->id,
+                $user->organization_id,
+            );
+
+            return $capacity->fresh();
+        }
+
+        $old = $capacity->approved;
+        $capacity->update([
+            'approved' => $approved,
+            'exception_note' => null,
+        ]);
+
+        $this->audit->log(
+            'capacity.changed',
+            'M05',
+            $capacity->getMorphClass(),
+            $capacity->id,
+            ['approved' => $old],
+            ['approved' => $approved],
+            $user->id,
+            $user->organization_id,
+        );
+
+        return $capacity->fresh();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* التسجيل الفعلي (M05 S20) */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * تأكيد التسجيل: يحرّك الطلب إلى «مسجّل» (عبر قواعد M04: القرار أولاً) ويصكّ
+     * رقم التسجيل. السعة تُستهلك مرة واحدة — التحول للطلب يزيح خصم الحجز تلقائياً
+     * (المُرّ لن يُعدّ حجزاً لأن الحساب يفرق حسب الحالة).
+     */
+    public function register(User $user, Application $application, ?string $registrationNumber): Application
+    {
+        if ($application->decision_type !== 'accept') {
+            throw DomainRuleViolation::make(ErrorCode::REGISTRATION_REQUIRES_ACCEPT, [
+                'registration' => __('messages.seats.registration_requires_accept'),
+            ]);
+        }
+
+        // منع التسجيل إن كانت السعة المعتمدة قد نفدت (إن وُجد سطر سعة).
+        $capacity = Capacity::query()
+            ->where('organization_id', $application->organization_id)
+            ->where('branch_id', $application->branch_id)
+            ->where('academic_year_id', $application->academic_year_id)
+            ->where('grade', $application->grade)
+            ->first();
+
+        if ($capacity && self::availableFor($capacity) <= 0 && $application->status !== 'enrolled') {
+            throw DomainRuleViolation::make(ErrorCode::NO_AVAILABLE_SEAT, [
+                'registration' => __('messages.seats.no_available_seat'),
+            ]);
+        }
+
+        // تحويل الحالة بقواعد M04 (يتطلب قراراً، ولا يرتدّ للخلف) + مزامنة مرحلة الفرصة.
+        if ($application->status !== 'enrolled') {
+            $this->applications->transition($user, $application, 'enrolled');
+        }
+
+        $number = $registrationNumber ?: $this->generateNumber($application);
+        $application->update([
+            'registration_number' => $number,
+            'registered_at' => now(),
+            'seat_hold_until' => null,
+        ]);
+
+        $this->audit->log(
+            'seat.registered',
+            'M05',
+            $application->getMorphClass(),
+            $application->id,
+            ['status' => 'decision'],
+            ['status' => 'enrolled', 'registration_number' => $number],
+            $user->id,
+            $user->organization_id,
+        );
+
+        return $application->fresh();
+    }
+
+    public function generateNumber(Application $application): string
+    {
+        return 'SF-'.now()->format('Y').'-'.str_pad((string) $application->id, 4, '0', STR_PAD_LEFT);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* انتهاء حجز المقعد */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * يختم انتهاء الحجوزات المتجاوزة مدتها ويعيدها للرصيد (عبر صيغة المعادلة)
+     * مع سجل تدقيق — دون إلغاء القرار.
+     */
+    public function expireOverdueHolds(): int
+    {
+        $expired = Application::query()
+            ->with('organization')
+            ->where('status', 'decision')
+            ->where('decision_type', 'accept')
+            ->whereNull('hold_expired_at')
+            ->where('seat_hold_until', '<', now())
+            ->get();
+
+        $count = 0;
+
+        foreach ($expired as $application) {
+            // S06 seat_hold_auto_release: مؤسسة عطّلت Liberation
+            // التلقائي تحتفظ بمقاعدها حتى يقرر أحد. الأمر يعمل لكل
+            // المؤسسات معاً، فالفحص هنا لا في الأمر — وإلا صار التبديل
+            // معطّلاً كما كان قبل هذا الربط.
+            if ($application->organization
+                && ! $this->settings->get($application->organization, 'seat_hold_auto_release')) {
+                continue;
+            }
+
+            $application->update(['hold_expired_at' => now()]);
+
+            $this->audit->log(
+                'seat.hold_expired',
+                'M05',
+                $application->getMorphClass(),
+                $application->id,
+                ['seat_hold_until' => $application->seat_hold_until],
+                ['hold_expired_at' => $application->hold_expired_at],
+            );
+
+            $count++;
+        }
+
+        return $count;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* رسوم (M05 S30) */
+    /* ------------------------------------------------------------------ */
+
+    public function createFee(User $user, array $data): Fee
+    {
+        $fee = Fee::create([
+            'organization_id' => $user->organization_id,
+            ...$data,
+        ]);
+
+        $this->audit->log(
+            'fee.created',
+            'M05',
+            $fee->getMorphClass(),
+            $fee->id,
+            null,
+            ['name' => $fee->name, 'kind' => $fee->kind, 'amount' => $fee->amount],
+            $user->id,
+            $user->organization_id,
+        );
+
+        return $fee;
+    }
+}
