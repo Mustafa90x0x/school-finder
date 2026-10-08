@@ -14,6 +14,7 @@ use App\Models\Role;
 use App\Models\RoleUser;
 use App\Models\User;
 use App\Services\SettingService;
+use App\Services\SubscriptionLimitWarning;
 use App\Services\TeamService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,15 +33,17 @@ use Illuminate\Validation\Rule;
  *    قابلاً لإعادة الإرسال بلا أثر جانبي.
  *
  * 2) الصلاحيات تُطابق الويب تماماً: m09.screen للقراءة
- *    (بوابة المجموعة) و m09.record للكتابة (فحص المتحكم).
- *    يوجد في الكتالوج مفاتيح أدقّ — m09.members.manage
- *    و m09.roles.manage و m09.scope.manage و m09.audit.view —
- *    لا يفحصها الويب ولا أحد. فرضها هنا وحدها يعني أن
- *    الـ API يمنح ما ترفضه الواجهة وتنحرف عن العقد.
+ *    (بوابة المجموعة)، والكتابة m09.record أو المفتاح الإداري الأدق
+ *    (m09.members.manage · m09.roles.manage · m09.scope.manage)،
+ *    وتبويب التدقيق m09.audit.view أو m09.record — App\Support\M09M10\Access
+ *    مصدر واحد للويب والـ API (لوحة التصميم ص 53–56).
  */
 class TeamController extends ApiController
 {
-    public function __construct(private TeamService $team) {}
+    public function __construct(
+        private TeamService $team,
+        private SubscriptionLimitWarning $limits,
+    ) {}
 
     /* ------------------------------------------------------------------ */
     /* التبويبات */
@@ -100,7 +103,7 @@ class TeamController extends ApiController
 
     public function storeMember(Request $request): JsonResponse
     {
-        $this->assertLevel($request, 'M09');
+        $this->assertTeamWrite($request, 'members');
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
@@ -125,7 +128,7 @@ class TeamController extends ApiController
         return ApiEnvelope::created(
             MemberResource::make($member->load('roleAssignments.role')),
             null,
-            $meta,
+            $meta + $this->limits->metaFor($request->user(), 'users'),
         );
     }
 
@@ -139,7 +142,7 @@ class TeamController extends ApiController
      */
     public function updateMember(Request $request, int $id): JsonResponse
     {
-        $this->assertLevel($request, 'M09');
+        $this->assertTeamWrite($request, 'members');
 
         $member = $this->findMember($request, $id);
 
@@ -180,7 +183,7 @@ class TeamController extends ApiController
 
     public function resetMemberPassword(Request $request, int $id): JsonResponse
     {
-        $this->assertLevel($request, 'M09');
+        $this->assertTeamWrite($request, 'members');
 
         $member = $this->findMember($request, $id);
 
@@ -201,7 +204,7 @@ class TeamController extends ApiController
 
     public function storeRole(Request $request): JsonResponse
     {
-        $this->assertLevel($request, 'M09');
+        $this->assertTeamWrite($request, 'roles');
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
@@ -220,7 +223,7 @@ class TeamController extends ApiController
 
     public function updateRole(Request $request, int $id): JsonResponse
     {
-        $this->assertLevel($request, 'M09');
+        $this->assertTeamWrite($request, 'roles');
 
         $role = $this->findRole($request, $id);
 
@@ -245,7 +248,7 @@ class TeamController extends ApiController
      */
     public function syncRolePermissions(Request $request, int $id): JsonResponse
     {
-        $this->assertLevel($request, 'M09');
+        $this->assertTeamWrite($request, 'roles');
 
         $role = $this->findRole($request, $id);
 
@@ -263,7 +266,7 @@ class TeamController extends ApiController
 
     public function destroyRole(Request $request, int $id): JsonResponse
     {
-        $this->assertLevel($request, 'M09');
+        $this->assertTeamWrite($request, 'roles');
 
         $role = $this->findRole($request, $id);
 
@@ -278,22 +281,22 @@ class TeamController extends ApiController
 
     public function storeScope(Request $request): JsonResponse
     {
-        $this->assertLevel($request, 'M09');
+        $this->assertTeamWrite($request, 'scope');
 
         $data = $this->validateScope($request);
 
         $assignment = $this->team->storeScope($request->user(), $data);
 
-        return ApiEnvelope::created(
+        return $this->withScopeDeprecation($request, ApiEnvelope::created(
             ScopeAssignmentResource::make($assignment->load('user', 'role')),
             null,
             ['id' => $assignment->id],
-        );
+        ));
     }
 
     public function updateScope(Request $request, int $id): JsonResponse
     {
-        $this->assertLevel($request, 'M09');
+        $this->assertTeamWrite($request, 'scope');
 
         $assignment = $this->findScope($request, $id);
 
@@ -308,7 +311,7 @@ class TeamController extends ApiController
 
     public function destroyScope(Request $request, int $id): JsonResponse
     {
-        $this->assertLevel($request, 'M09');
+        $this->assertTeamWrite($request, 'scope');
 
         $assignment = $this->findScope($request, $id);
 
@@ -390,6 +393,15 @@ class TeamController extends ApiController
      */
     private function audit(Request $request): array
     {
+        // «قراءة سجل التدقيق تحتاج تفويضًا إداريًا خاصًا» (لوحة التصميم ص 56) — كما في الويب.
+        if (! \App\Support\M09M10\Access::can($request->user(), 'audit')) {
+            throw ApiException::forbidden(ErrorCode::NO_MODULE_PERMISSION, [
+                'reason' => ErrorCode::NO_MODULE_PERMISSION,
+                'module' => 'M09',
+                'required_permission' => 'm09.audit.view',
+            ]);
+        }
+
         $request->validate([
             'module' => ['sometimes', 'string', Rule::in(array_keys(config('schoolfinder.modules')))],
             'search' => ['sometimes', 'nullable', 'string', 'max:120'],
@@ -412,6 +424,19 @@ class TeamController extends ApiController
     /* ------------------------------------------------------------------ */
     /* مساعدات */
     /* ------------------------------------------------------------------ */
+
+    /**
+     * كتابة M09: m09.record (العقد القائم) أو المفتاح الإداري الأدق للمجال (m09.{area}.manage) —
+     * القاعدة نفسها في الويب (App\Support\M09M10\Access). الرفض يبقى يسمّي m09.record كما كان.
+     */
+    private function assertTeamWrite(Request $request, string $area): void
+    {
+        if (\App\Support\M09M10\Access::can($request->user(), $area)) {
+            return;
+        }
+
+        $this->assertLevel($request, 'M09');
+    }
 
     private function tabs(): array
     {
@@ -498,6 +523,15 @@ class TeamController extends ApiController
      * المفاتيح 0 و 1، فلا يُطابَق فرع ويُسقَط الكل فينتهي
      * الطلب بـ null أي «كل الفروع».
      *
+     * S-1 (docs/PHASE_1_IMPLEMENTATION.md): دلالة نطاق الفروع في /api/v1:
+     *  - all_branches: true                ← كل الفروع (الإشارة الصريحة الجديدة).
+     *  - branches: [3, 5]                  ← هذه الفروع وحدها.
+     *  - branches: []                      ← 422؛ القائمة الفارغة لا تمنح أي فرع ولا كل الفروع.
+     *  - branches غائبة أو null عند PATCH  ← النطاق الحالي يبقى كما هو.
+     *  - branches غائبة أو null عند POST   ← كل الفروع: عقد قديم مُختبَر
+     *    (test_omitting_branches_means_every_branch) أُبقي حتى لا ينكسر عميل
+     *    قائم، وهو مُهمَل (Deprecation header). العملاء الجدد يرسلون all_branches.
+     *
      * @return array<string, mixed>
      */
     private function validateScope(Request $request, bool $requireUser = true): array
@@ -505,6 +539,7 @@ class TeamController extends ApiController
         $orgId = $this->organizationId($request);
 
         $rules = [
+            'all_branches' => ['sometimes', 'boolean'],
             'branches' => ['sometimes', 'nullable', 'array'],
             'branches.*' => ['integer', 'min:1'],
         ];
@@ -519,11 +554,37 @@ class TeamController extends ApiController
 
         $data = $request->validate($rules);
 
-        $data['branches'] = collect($data['branches'] ?? [])
-            ->filter(fn ($id) => $id !== null)
-            ->mapWithKeys(fn ($id) => [(string) $id => true])
-            ->all();
+        $all = (bool) ($data['all_branches'] ?? false);
+        $omitted = ! array_key_exists('branches', $data) || $data['branches'] === null;
+
+        if ($omitted) {
+            unset($data['branches']);
+
+            // العقد القديم لـ POST وحده؛ PATCH بلا branches يُبقي النطاق كما هو (TeamService).
+            if ($requireUser && ! $all) {
+                $all = true;
+                $request->attributes->set('sf.deprecated_branches_omitted', true);
+            }
+        } else {
+            $data['branches'] = collect($data['branches'])
+                ->filter(fn ($id) => $id !== null)
+                ->mapWithKeys(fn ($id) => [(string) $id => true])
+                ->all();
+        }
+
+        $data['all_branches'] = $all;
 
         return $data;
+    }
+
+    /** يعلّم الاستجابة حين اعتمد الطلب على العقد المُهمَل (POST بلا branches ولا all_branches). */
+    private function withScopeDeprecation(Request $request, JsonResponse $response): JsonResponse
+    {
+        if ($request->attributes->get('sf.deprecated_branches_omitted')) {
+            $response->headers->set('Deprecation', 'true');
+            $response->headers->set('X-SF-Deprecation', 'team.scopes: omitted "branches" means all branches; send "all_branches": true explicitly.');
+        }
+
+        return $response;
     }
 }

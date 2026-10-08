@@ -29,10 +29,28 @@ class SettingsController extends Controller
     /* القائمة (11 مجموعة + الجاهزية)                                       */
     /* ------------------------------------------------------------------ */
 
-    public function index(Request $request): View
+    public function index(Request $request): View|RedirectResponse
     {
+        /*
+         * شاشات لوحة التصميم (M11 S01…S12): ?tab=org|structure|… تُعرض من SettingsPageController.
+         * الروابط القديمة ?tab=s01…s11 تفتح الشاشة المقابلة (SettingsPageService::LEGACY_TABS)؛
+         * s02 (قنوات التواصل — تبويب M12) و readiness يبقيان على العرض القديم أدناه.
+         */
+        $requested = (string) $request->query('tab', 'org');
+        if ($requested !== 'readiness' && $requested !== 's02') {
+            $page = \App\Services\SettingsPageService::LEGACY_TABS[$requested] ?? $requested;
+            $page = in_array($page, \App\Services\SettingsPageService::PAGES, true) ? $page : 'org';
+
+            return app(SettingsPageController::class)->show($request, $page);
+        }
+
         $user = $request->user();
         $groups = $this->settings->groups();
+
+        // «جاهزية التشغيل» صفحة مستقلة (لوحة التصميم ص 79–81).
+        if ($request->query('tab') === 'readiness') {
+            return redirect()->route('settings.readiness.index');
+        }
 
         $tab = $request->query('tab', 's01');
         $tab = in_array($tab, $groups, true) ? $tab : ($tab === 'readiness' ? 'readiness' : 's01');

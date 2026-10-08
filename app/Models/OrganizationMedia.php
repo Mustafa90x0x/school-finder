@@ -13,6 +13,10 @@ class OrganizationMedia extends Model
         'url',
         'is_featured',
         'sort',
+        'alt_text',
+        'file_path',
+        'mime',
+        'size_kb',
     ];
 
     protected function casts(): array

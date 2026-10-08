@@ -37,6 +37,12 @@ class Application extends Model
         'notes',
         'assigned_to',
         'last_activity_at',
+        // M04 (لوحة التصميم ص 19/23): تتبّع حجز المقعد.
+        'hold_started_at',
+        'hold_released_at',
+        'hold_release_reason',
+        'hold_extended_at',
+        'hold_extension_reason',
     ];
 
     protected function casts(): array
@@ -48,6 +54,9 @@ class Application extends Model
             'registered_at' => 'datetime',
             'hold_expired_at' => 'datetime',
             'last_activity_at' => 'datetime',
+            'hold_started_at' => 'datetime',
+            'hold_released_at' => 'datetime',
+            'hold_extended_at' => 'datetime',
         ];
     }
 
@@ -95,6 +104,28 @@ class Application extends Model
     public function interviews(): HasMany
     {
         return $this->hasMany(Interview::class)->orderBy('scheduled_at')->orderBy('id');
+    }
+
+    /** إصدارات القرار (الأحدث أولاً). */
+    public function decisions(): HasMany
+    {
+        return $this->hasMany(ApplicationDecision::class)->orderByDesc('version');
+    }
+
+    public function completionRequests(): HasMany
+    {
+        return $this->hasMany(ApplicationCompletionRequest::class)->orderByDesc('requested_at')->orderByDesc('id');
+    }
+
+    public function exceptionRecords(): HasMany
+    {
+        return $this->hasMany(ApplicationExceptionRecord::class)->orderByDesc('recorded_at')->orderByDesc('id');
+    }
+
+    /** رقم الطلب للعرض: A-سنة الإنشاء-المعرّف. */
+    public function getReferenceAttribute(): string
+    {
+        return 'A-'.($this->created_at?->year ?? now()->year).'-'.str_pad((string) $this->id, 4, '0', STR_PAD_LEFT);
     }
 
     public function getFullNameAttribute(): string

@@ -174,9 +174,48 @@ class SubscriptionController extends ApiController
         );
     }
 
+/**
+     * POST /subscription/cancel — إلغاء الاشتراك الجاري.
+     *
+     * بلا معرّف: يخصّ اشتراك المؤسسة لا صفّاً بعينه. والقبول
+     * بمعرّف كان سيتيح إلغاء صفّ منتهٍ فيعيد 200 ويبدو كأنه
+     * أوقف شيئاً قائماً.
+     */
+    public function cancel(Request $request): JsonResponse
+    {
+        $this->assertLevel($request, 'M10');
+
+        $data = $request->validate([
+            // الإلغاء فوري فقط. الجدول لا يحوي حالة «ينتهي في
+            // نهاية الدورة»، فعرضها اختراع حالة لا يقرأها شيء
+            // ولا تحسبها الفوترة.
+            'reason' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        $subscription = $this->billing->cancel(
+            $request->user(),
+            $data['reason'] ?? null,
+        );
+
+        return ApiEnvelope::item(
+            SubscriptionResource::make($subscription->load('plan')),
+            [
+                'canceled_at' => $subscription->canceled_at?->toIso8601String(),
+                'ended' => true,
+            ],
+        );
+    }
+
     /* ------------------------------------------------------------------ */
-    /* الفواتير */
+    /* الفواتير*/
     /* ------------------------------------------------------------------ */
+
+    public function showInvoice(Request $request, int $id): JsonResponse
+    {
+        $this->assertLevel($request, 'M10', 'screen');
+
+        return ApiEnvelope::item(InvoiceResource::make($this->findInvoice($request, $id)));
+    }
 
     public function updateInvoice(Request $request, int $id): JsonResponse
     {
@@ -200,9 +239,16 @@ class SubscriptionController extends ApiController
         );
     }
 
+/* ------------------------------------------------------------------ */
+    /* وسائل الدفع*/
     /* ------------------------------------------------------------------ */
-    /* وسائل الدفع */
-    /* ------------------------------------------------------------------ */
+
+    public function showMethod(Request $request, int $id): JsonResponse
+    {
+        $this->assertLevel($request, 'M10', 'screen');
+
+        return ApiEnvelope::item(PaymentMethodResource::make($this->findMethod($request, $id)));
+    }
 
     public function storeMethod(Request $request): JsonResponse
     {

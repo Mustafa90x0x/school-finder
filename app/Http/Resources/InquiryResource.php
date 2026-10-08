@@ -31,6 +31,19 @@ class InquiryResource extends Resource
             'content' => $this->content,
 
             'parent_id' => $this->parent_id !== null ? (int) $this->parent_id : null,
+
+            /*
+             * Phase 2 (C-3) — مضاف: حالة المعالجة على الاستفسار الجذر وحده (null على رسائل المحادثة).
+             * `status` أعلاه يبقى حالة التسليم. الانتظار مشتق من آخر رسالة ولا يُخزَّن.
+             */
+            'is_thread' => $this->resource->isThread(),
+            'processing_status' => $this->processing_status,
+            'processing_status_label' => $this->processing_status ? $this->processing_status_label : null,
+            'topic' => $this->topic,
+            'assigned_to' => $this->assigned_to !== null ? (int) $this->assigned_to : null,
+            'waiting' => $this->when($this->resource->isThread(), fn () => \App\Services\InquiryService::waiting($this->resource)['waiting']),
+            'delivery_failed' => $this->when($this->resource->isThread(), fn () => \App\Services\InquiryService::waiting($this->resource)['delivery_failed']),
+            'actions' => $this->when($this->resource->isThread(), fn () => \App\Services\InquiryService::actionStates($this->resource, $request->user())),
             'sent_by' => $this->sent_by !== null ? (int) $this->sent_by : null,
             'sender' => Refs::user($this->whenLoaded('sender')),
             'sent_at' => $this->iso($this->sent_at),

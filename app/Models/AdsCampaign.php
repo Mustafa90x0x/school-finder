@@ -15,6 +15,27 @@ class AdsCampaign extends Model
         'organization_id',
         'name',
         'objective',
+        'outcome',
+        'branch_id',
+        'academic_year_id',
+        'governorate',
+        'area',
+        'neighborhoods',
+        'stages',
+        'curricula',
+        'headline',
+        'body',
+        'cta',
+        'image_path',
+        'landing_url',
+        'package',
+        'payment_method_id',
+        'paid_amount',
+        'paid_at',
+        'paid_by',
+        'invoice_id',
+        'payment_requested_at',
+        'payment_requested_by',
         'status',
         'target_grades',
         'target_branches',
@@ -29,6 +50,12 @@ class AdsCampaign extends Model
         'launched_at',
         'ended_at',
         'sort',
+        'version',
+        'copied_from_id',
+        'pending_package',
+        'pending_invoice_id',
+        'package_changed_at',
+        'package_changed_by',
     ];
 
     /** رمز الموديول في سجل التدقيق. */
@@ -42,12 +69,20 @@ class AdsCampaign extends Model
         return [
             'target_grades' => 'array',
             'target_branches' => 'array',
+            'neighborhoods' => 'array',
+            'stages' => 'array',
+            'curricula' => 'array',
             'channels' => 'array',
             'budget' => 'decimal:2',
             'start_at' => 'date',
             'end_at' => 'date',
             'launched_at' => 'datetime',
+            'paid_at' => 'datetime',
+            'payment_requested_at' => 'datetime',
+            'paid_amount' => 'decimal:2',
             'ended_at' => 'datetime',
+            'package_changed_at' => 'datetime',
+            'version' => 'integer',
         ];
     }
 
@@ -56,9 +91,31 @@ class AdsCampaign extends Model
         return $this->belongsTo(Organization::class);
     }
 
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    public function academicYear(): BelongsTo
+    {
+        return $this->belongsTo(AcademicYear::class);
+    }
+
     public function author(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** إصدارات الحملة بعد الإطلاق (M07 S03). */
+    public function versions(): HasMany
+    {
+        return $this->hasMany(AdsCampaignVersion::class, 'campaign_id');
+    }
+
+    /** نسخ المحتوى الإبداعي (أ، ب، …). */
+    public function creatives(): HasMany
+    {
+        return $this->hasMany(AdsCampaignCreative::class, 'campaign_id');
     }
 
     /** العملاء المحتملون المنسوبون إلى الحملة (الإسناد اليدوي). */

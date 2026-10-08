@@ -39,7 +39,34 @@ class DashboardController extends ApiController
             'upcoming_visits' => $this->upcomingVisits($user, $orgId),
             'recent_applications' => $this->recentApplications($user, $orgId),
             'recent_leads' => $this->recentLeads($user, $orgId),
+
+            // أقسام الرئيسية (تصميم M01 S01) بالمعادلات نفسها التي تعرضها لوحة الويب.
+            'overview' => $this->overview($request),
         ]);
+    }
+
+    /**
+     * GET /dashboard/overview
+     *
+     * «العمل المطلوب اليوم» · ملخص الفرص ومصادرها خلال الفترة · زيارات اليوم ·
+     * التقديم والقبول والمقاعد للعام المختار · الحملات الجارية.
+     * ?academic_year_id= (افتراضه العام الحالي) و ?days= (7 · 30 · 90).
+     */
+    public function overview(Request $request): JsonResponse|array
+    {
+        $user = $request->user();
+        $years = \App\Models\AcademicYear::where('organization_id', $user->organization_id);
+        $year = ($yearId = $request->query('academic_year_id'))
+            ? (clone $years)->whereKey((int) $yearId)->first()
+            : (clone $years)->where('is_current', true)->first() ?? (clone $years)->orderByDesc('sort')->first();
+        $days = in_array((int) $request->query('days', 30), [7, 30, 90], true) ? (int) $request->query('days', 30) : 30;
+
+        $data = app(\App\Services\DashboardService::class)->build($user, $year, $days);
+        $data['academic_year'] = $year ? ['id' => (int) $year->id, 'name' => $year->name] : null;
+        $data['generated_at'] = $data['generated_at']->toIso8601String();
+        $data['visits'] = $data['visits']->map(fn ($v) => VisitBriefResource::make($v)->resolve($request))->all();
+
+        return $request->route()?->getName() === 'api.v1.dashboard.overview' ? ApiEnvelope::item($data) : $data;
     }
 
     /**

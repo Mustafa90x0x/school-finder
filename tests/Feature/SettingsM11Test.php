@@ -92,12 +92,13 @@ class SettingsM11Test extends TestCase
             ->get(route('settings.index'))
             ->assertOk()
             ->assertSee('M11', false)
-            ->assertSee(__('messages.settings.tabs.s01'))
-            ->assertSee(__('messages.settings.tabs.s03'))
-            ->assertSee(__('messages.settings.tabs.s06'))
-            ->assertSee(__('messages.settings.tabs.s10'))
-            ->assertSee(__('messages.settings.tabs.s11'))
-            ->assertSee(__('messages.settings.tabs.readiness'));
+            // شريط التبويب صار شريط لوحة التصميم المركزي (settings._tabbar، 13 تبويباً).
+            ->assertSee(__('settings_tabs.org'))
+            ->assertSee(__('settings_tabs.leads'))
+            ->assertSee(__('settings_tabs.enrollment'))
+            ->assertSee(__('settings_tabs.data'))
+            ->assertSee(__('settings_tabs.security'))
+            ->assertSee(__('settings_tabs.readiness'));
     }
 
     public function test_unknown_tab_falls_back_to_general(): void
@@ -105,7 +106,7 @@ class SettingsM11Test extends TestCase
         $this->actingAs($this->superAdmin())
             ->get(route('settings.index', ['tab' => 'zzz']))
             ->assertOk()
-            ->assertSee(__('messages.settings.fields.s01.org_locale'));
+            ->assertSee(\App\Services\SettingService::fieldLabel('s01', 'org_locale'));
     }
 
     public function test_numbers_tab_shows_rule_hint(): void
@@ -114,13 +115,17 @@ class SettingsM11Test extends TestCase
             ->get(route('settings.index', ['tab' => 's03']))
             ->assertOk()
             ->assertSee(__('messages.settings.number_rule_hint'))
-            ->assertSee(__('messages.settings.fields.s03.lead_hold_max_hours'));
+            ->assertSee(\App\Services\SettingService::fieldLabel('s03', 'lead_hold_max_hours'));
     }
 
     public function test_readiness_tab_renders_never_empty_checklist(): void
     {
+        // لوحة التصميم ص 79: «جاهزية التشغيل» صفحة مستقلة؛ التبويب القديم يحوّل إليها، ومهام S12 فيها.
         $this->actingAs($this->superAdmin())
             ->get(route('settings.index', ['tab' => 'readiness']))
+            ->assertRedirect(route('settings.readiness.index'));
+
+        $this->get(route('settings.readiness.index'))
             ->assertOk()
             ->assertSee(__('messages.settings.categories.technical'))
             ->assertSee(__('messages.settings.categories.accreditation'))

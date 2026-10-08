@@ -50,6 +50,22 @@ class OrgService
             $missing['program'] = __('messages.org.required_active_program');
         }
 
+        // M06 S01: وصف الفرع العام وصورة غلافه — إلزاميان للنشر فقط إن ضُبطا كذلك (config/m06.php، NEEDS_DECISION).
+        $descRequired = config('m06.completeness.branch_description') === 'required';
+        $coverRequired = config('m06.completeness.branch_cover') === 'required';
+        if ($descRequired || $coverRequired) {
+            $profiles = \App\Models\BranchPublicProfile::where('organization_id', $org->id)->get()->keyBy('branch_id');
+            foreach ($org->branches()->where('is_active', true)->orderBy('sort')->orderBy('id')->get() as $branch) {
+                $bp = $profiles->get($branch->id);
+                if ($descRequired && blank($bp?->public_description)) {
+                    $missing['branch_description.'.$branch->id] = __('m06.overview.branch_description', ['name' => \App\Services\OrgInsightService::branchLabel($branch->name)]);
+                }
+                if ($coverRequired && $bp?->cover_media_id === null) {
+                    $missing['branch_cover.'.$branch->id] = __('m06.overview.branch_cover', ['name' => \App\Services\OrgInsightService::branchLabel($branch->name)]);
+                }
+            }
+        }
+
         return $missing;
     }
 
@@ -443,10 +459,16 @@ class OrgService
 
         $rev = $org->published_rev + 1;
 
+        // M06 S10: ملخص تغييرات الإصدار يُقرأ قبل قيد النشر (بعده تصير المسودة مطابقة).
+        $summary = app(OrgDraftService::class)->changes($org)->pluck('label')->take(12)->implode(' · ');
+
         $org->update([
             'is_published' => true,
             'published_at' => now(),
             'published_rev' => $rev,
+            // النشر يُغلق طلب المراجعة المفتوح.
+            'review_requested_at' => null,
+            'review_requested_by' => null,
         ]);
 
         OrganizationPublishLog::create([
@@ -454,9 +476,14 @@ class OrgService
             'action' => 'published',
             'rev' => $rev,
             'note' => $note,
+            // M06 S10: محتوى الإصدار يُحفظ ليُعاين ويُقارن ويُستعاد.
+            'snapshot' => app(OrgVersionService::class)->capture($org),
+            'changes_summary' => $summary !== '' ? $summary : null,
             'created_by' => $user->id,
             'created_at' => now(),
         ]);
+
+        OrgVersionService::clearReturn($org->id);
 
         $this->audit->log(
             'org.published',
@@ -470,6 +497,60 @@ class OrgService
         );
 
         return $org->fresh();
+    }
+
+    /**
+     * إرسال المسودة للمراجعة (تصميم M06 · المعاينة والنشر): لا يُرسل قبل استيفاء العناصر الإلزامية،
+     * ولا يُرسل منشورٌ بلا تغييرات. يُسجل في سجل النشر والتدقيق، ويُمسح عند «اعتماد ونشر».
+     */
+    public function submitForReview(User $user, ?string $note, int $pendingChanges): Organization
+    {
+        $org = Organization::findOrFail($user->organization_id);
+
+        $missing = $this->completeness($org);
+        if ($missing !== []) {
+            throw DomainRuleViolation::make(ErrorCode::ORG_NOT_READY_TO_PUBLISH, [
+                'publish' => __('messages.org.publish_incomplete') . ' — ' . implode('، ', array_values($missing)),
+            ]);
+        }
+
+        if ($org->is_published && $pendingChanges === 0) {
+            throw DomainRuleViolation::make(ErrorCode::IMMUTABLE_STATE, [
+                'publish' => __('messages.org.ui.nothing_to_submit'),
+            ]);
+        }
+
+        $org->update(['review_requested_at' => now(), 'review_requested_by' => $user->id]);
+        OrgVersionService::clearReturn($org->id);
+
+        OrganizationPublishLog::create([
+            'organization_id' => $org->id,
+            'action' => 'submitted',
+            'rev' => $org->published_rev + 1,
+            'note' => $note,
+            'created_by' => $user->id,
+            'created_at' => now(),
+        ]);
+
+        $this->audit->log(
+            'org.review_requested', 'M06', $org->getMorphClass(), $org->id,
+            null, ['rev' => $org->published_rev + 1, 'changes' => $pendingChanges],
+            $user->id, $user->organization_id,
+        );
+
+        return $org->fresh();
+    }
+
+    /** «حفظ مسودة»: التعديلات تُحفظ مسودةً فور إدخالها؛ هذا يثبّت نقطة حفظ في التدقيق. */
+    public function saveDraft(User $user, int $pendingChanges): void
+    {
+        $org = Organization::findOrFail($user->organization_id);
+
+        $this->audit->log(
+            'org.draft_saved', 'M06', $org->getMorphClass(), $org->id,
+            null, ['changes' => $pendingChanges],
+            $user->id, $user->organization_id,
+        );
     }
 
     public function unpublish(User $user, ?string $note): Organization
@@ -521,6 +602,12 @@ class OrgService
     public static function facilityTypes(): array
     {
         return config('schoolfinder.org.facility_types', []);
+    }
+
+    /** M06 S05: تصنيفات المرافق + الخدمات (النقل، الأنشطة، الجولة) من config/m06.php — لشاشة المرافق والخدمات فقط. */
+    public static function serviceTypes(): array
+    {
+        return self::facilityTypes() + config('m06.extra_facility_types', []);
     }
 
     public static function facilityStatuses(): array

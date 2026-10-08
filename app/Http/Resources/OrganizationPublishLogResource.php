@@ -26,6 +26,10 @@ class OrganizationPublishLogResource extends Resource
             // لا يميّز عموداً غائباً عن قيمة null.
             'author_id' => $this->created_by !== null ? (int) $this->created_by : null,
             'author' => Refs::user($this->whenLoaded('author')),
+            // M06 S10: ملخص الإصدار ووجود لقطة المحتوى (اللقطة نفسها من مسار versions/{id}).
+            'changes_summary' => $this->changes_summary ?? null,
+            'source_rev' => $this->source_rev !== null ? (int) $this->source_rev : null,
+            'has_snapshot' => ! empty($this->snapshot),
             'created_at' => $this->iso($this->created_at),
         ];
     }

@@ -16,6 +16,15 @@ use Tests\TestCase;
 /** M07 الإعلانات الذكية — الحملات، الإنشاء 4 خطوات، ملف الحملة (إعداد/أداء)، دورة الحياة، الإسناد، النطاق. */
 class CampaignM07Test extends TestCase
 {
+    use \Tests\Feature\M07\ConfiguresAdsPayments;
+
+    /** أسعار الباقات قرار معلّق وبوابة الدفع خارجية: مسار الدفع يُختبر بسعرين وبوابة وهمية متصلة. */
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->configureAdsPayments();
+    }
+
     use RefreshDatabase;
 
     protected $seed = true;
@@ -46,6 +55,14 @@ class CampaignM07Test extends TestCase
         ]);
 
         return $campaign->fresh();
+    }
+
+    private function paymentMethod(): \App\Models\PaymentMethod
+    {
+        $orgId = $this->superAdmin()->organization_id;
+
+        return \App\Models\PaymentMethod::where('organization_id', $orgId)->first()
+            ?? \App\Models\PaymentMethod::create(['organization_id' => $orgId, 'provider' => 'card', 'label' => 'بطاقة', 'masked' => '•••• 4242', 'is_default' => true]);
     }
 
     public function test_guests_are_redirected_to_login_on_campaigns(): void
@@ -89,53 +106,81 @@ class CampaignM07Test extends TestCase
             ->assertRedirect(route('campaigns.create', ['step' => 1]));
     }
 
+    /** بيانات صالحة للخطوة 1 (الاستهداف والنتيجة). */
+    private function targeting(array $overrides = []): array
+    {
+        return [
+            'name' => 'حملة KG 2026',
+            'outcome' => 'visit',
+            'branch_id' => Branch::firstOrFail()->id,
+            'academic_year_id' => \App\Models\AcademicYear::where('is_current', true)->firstOrFail()->id,
+            'governorate' => 'الرياض',
+            'area' => 'وسط الرياض',
+            'neighborhoods' => ['العليا', 'السليمانية'],
+            'stages' => ['kg'],
+            'curricula' => ['languages'],
+            'intent' => 'next',
+            ...$overrides,
+        ];
+    }
+
     public function test_full_wizard_creates_and_launches_campaign_with_audit(): void
     {
         $user = $this->superAdmin();
         $this->actingAs($user);
 
-        // الخطوة 1 — الأساسيات
-        $this->post(route('campaigns.step.store', ['step' => 1]), [
-            'name' => 'حملة التسجيل المبكر',
-            'objective' => 'enrollment',
-            'notes' => 'فترة التسجيل المبكر 2026.',
-        ])
+        // الخطوة 1 — الاستهداف والنتيجة (الحفظ الأول يُنشئ المسودة)
+        $this->post(route('campaigns.step.store', ['step' => 1]), $this->targeting())
             ->assertRedirect()
             ->assertSessionHasNoErrors();
 
         $campaign = AdsCampaign::where('organization_id', $user->organization_id)->latest('id')->firstOrFail();
         $this->assertSame('draft', $campaign->status);
-        $this->assertSame('enrollment', $campaign->objective);
-
+        $this->assertSame('visit', $campaign->outcome);
+        $this->assertSame('leads', $campaign->objective, 'objective تُملأ من النتيجة لعقد الـ API');
+        $this->assertSame([Branch::firstOrFail()->id], $campaign->target_branches);
+        $this->assertSame(['kg'], $campaign->stages);
+        $this->assertSame('book_visit', $campaign->cta, 'زر الإجراء يُقترح من النتيجة');
         $this->assertDatabaseHas('audit_logs', ['action' => 'campaign.created', 'module' => 'M07']);
 
-        // الخطوة 2 — الجمهور
+        // الخطوة 2 — المحتوى الإبداعي
         $this->post(route('campaigns.step.store', ['step' => 2]), [
             'campaign_id' => $campaign->id,
-            'target_grades' => ['الأول الابتدائي', 'الأول المتوسط'],
-            'target_branches' => [Branch::firstOrFail()->id],
+            'headline' => 'سجّل طفلك في KG',
+            'body' => 'فصول صغيرة ومعلمات متخصصات.',
+            'cta' => 'book_visit',
+            'intent' => 'next',
         ])
-            ->assertRedirect()
+            ->assertRedirect(route('campaigns.create', ['step' => 3, 'campaign' => $campaign->id]))
             ->assertSessionHasNoErrors();
 
-        $this->assertSame(['الأول الابتدائي', 'الأول المتوسط'], $campaign->fresh()->target_grades);
-
-        // الخطوة 3 — القنوات والميزانية
+        // الخطوة 3 — الباقة والجدولة والدفع (صاحب الإذن المالي يدفع مباشرة وتصدر فاتورة)
+        $method = $this->paymentMethod();
         $this->post(route('campaigns.step.store', ['step' => 3]), [
             'campaign_id' => $campaign->id,
-            'channels' => ['google', 'whatsapp'],
-            'budget' => 25000,
-            'currency' => 'SAR',
-            'start_at' => '2026-10-01',
-            'end_at' => '2026-10-31',
-            'goal_leads' => 60,
+            'package' => 'pro',
+            'start_at' => now()->addDays(2)->format('Y-m-d'),
+            'end_at' => now()->addDays(8)->format('Y-m-d'),
+            'payment_method_id' => $method->id,
+            'intent' => 'next',
         ])
-            ->assertRedirect()
+            ->assertRedirect(route('campaigns.create', ['step' => 4, 'campaign' => $campaign->id]))
             ->assertSessionHasNoErrors();
 
-        $this->assertSame(['google', 'whatsapp'], $campaign->fresh()->channels);
+        $fresh = $campaign->fresh();
+        $this->assertSame('pro', $fresh->package);
+        $this->assertSame(['schoolfinder'], $fresh->channels);
+        $this->assertNotNull($fresh->paid_at);
+        $this->assertSame('5000.00', (string) $fresh->paid_amount);
+        $this->assertDatabaseHas('invoices', ['id' => $fresh->invoice_id, 'status' => 'paid']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'campaign.paid', 'module' => 'M07']);
 
-        // الخطوة 4 — المراجعة والإطلاق
+        $this->get(route('campaigns.create', ['step' => 4, 'campaign' => $campaign->id]))
+            ->assertOk()
+            ->assertSee(__('messages.campaigns.review.title'))
+            ->assertSee(__('messages.campaigns.review.publish'));
+
+        // الخطوة 4 — المراجعة والنشر
         $this->post(route('campaigns.step.store', ['step' => 4]), [
             'campaign_id' => $campaign->id,
             'commit' => 'launch',
@@ -148,85 +193,110 @@ class CampaignM07Test extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'campaign.launched', 'module' => 'M07']);
     }
 
-    public function test_wizard_can_be_saved_as_draft_without_launching(): void
+    public function test_save_as_draft_needs_only_the_name_and_returns_to_the_list(): void
     {
         $user = $this->superAdmin();
-        $this->actingAs($user);
 
-        $this->post(route('campaigns.step.store', ['step' => 1]), [
-            'name' => 'مسودة قبل الإطلاق',
-            'objective' => 'awareness',
-        ]);
-
-        $campaign = AdsCampaign::where('organization_id', $user->organization_id)->latest('id')->firstOrFail();
-
-        $this->post(route('campaigns.step.store', ['step' => 4]), [
-            'campaign_id' => $campaign->id,
-            'commit' => 'save',
-        ])
-            ->assertRedirect()
+        $this->actingAs($user)
+            ->post(route('campaigns.step.store', ['step' => 1]), ['name' => 'مسودة سريعة', 'intent' => 'draft'])
+            ->assertRedirect(route('campaigns.index'))
+            ->assertSessionHasNoErrors()
             ->assertSessionHas('sf_toast');
 
+        $campaign = AdsCampaign::where('name', 'مسودة سريعة')->firstOrFail();
+        $this->assertSame('draft', $campaign->status);
+
+        // «حفظ كمسودة» في المراجعة لا يُطلق.
+        $this->actingAs($user)
+            ->post(route('campaigns.step.store', ['step' => 4]), ['campaign_id' => $campaign->id, 'commit' => 'save'])
+            ->assertRedirect();
         $this->assertSame('draft', $campaign->fresh()->status);
     }
 
-    public function test_wizard_step1_requires_name_and_valid_objective(): void
+    public function test_wizard_step1_requires_the_targeting_fields(): void
     {
         $this->actingAs($this->superAdmin())
             ->post(route('campaigns.step.store', ['step' => 1]), [
-                'name' => '',
-                'objective' => 'invalid-objective',
+                'name' => 'x',
+                'outcome' => 'invalid',
+                'governorate' => 'الرياض',
+                'intent' => 'next',
             ])
             ->assertRedirect()
-            ->assertSessionHasErrors(['name', 'objective', 'step_form']);
+            ->assertSessionHasErrors(['name', 'outcome', 'branch_id', 'academic_year_id', 'area', 'stages', 'step_form']);
     }
 
-    public function test_wizard_step2_requires_grades_and_branches(): void
+    public function test_area_is_optional_for_a_governorate_without_areas(): void
+    {
+        $this->actingAs($this->superAdmin())
+            ->post(route('campaigns.step.store', ['step' => 1]), $this->targeting([
+                'governorate' => 'الطائف', 'area' => null, 'neighborhoods' => [],
+            ]))
+            ->assertSessionHasNoErrors();
+    }
+
+    public function test_wizard_step2_requires_creative_content(): void
     {
         $campaign = $this->draftCampaign();
 
         $this->actingAs($this->superAdmin())
             ->post(route('campaigns.step.store', ['step' => 2]), [
                 'campaign_id' => $campaign->id,
-                'target_grades' => [],
-                'target_branches' => [],
+                'headline' => '',
+                'body' => '',
+                'cta' => 'nope',
+                'intent' => 'next',
             ])
             ->assertRedirect()
-            ->assertSessionHasErrors(['target_grades', 'target_branches', 'step_form']);
+            ->assertSessionHasErrors(['headline', 'body', 'cta', 'step_form']);
     }
 
-    public function test_wizard_step3_requires_channels_and_valid_dates(): void
+    public function test_wizard_step3_requires_package_and_valid_dates(): void
     {
         $campaign = $this->draftCampaign();
 
         $this->actingAs($this->superAdmin())
             ->post(route('campaigns.step.store', ['step' => 3]), [
                 'campaign_id' => $campaign->id,
-                'channels' => [],
-                'budget' => -5,
-                'currency' => 'GBP',
-                'start_at' => '2026-10-31',
-                'end_at' => '2026-10-01',
+                'package' => 'gold',
+                'start_at' => now()->addDays(9)->format('Y-m-d'),
+                'end_at' => now()->addDays(2)->format('Y-m-d'),
+                'intent' => 'next',
             ])
             ->assertRedirect()
-            ->assertSessionHasErrors(['channels', 'currency', 'end_at', 'step_form']);
+            ->assertSessionHasErrors(['package', 'end_at', 'payment_method_id', 'step_form']);
     }
 
-    public function test_invalid_branch_ids_are_ignored_in_step2(): void
+    public function test_foreign_branch_and_unknown_geography_are_dropped_in_step1(): void
     {
-        $campaign = $this->draftCampaign();
-        $valid = Branch::firstOrFail();
-
         $this->actingAs($this->superAdmin())
-            ->post(route('campaigns.step.store', ['step' => 2]), [
-                'campaign_id' => $campaign->id,
-                'target_grades' => ['الأول الابتدائي'],
-                'target_branches' => [$valid->id, 999999],
-            ])
-            ->assertRedirect()
+            ->post(route('campaigns.step.store', ['step' => 1]), $this->targeting([
+                'branch_id' => 999999,
+                'neighborhoods' => ['العليا', 'حي مخترع'],
+                'stages' => ['secondary', 'kg'],
+                'intent' => 'draft',
+            ]))
             ->assertSessionHasNoErrors();
 
-        $this->assertSame([$valid->id], $campaign->fresh()->target_branches);
+        $campaign = AdsCampaign::where('name', 'حملة KG 2026')->firstOrFail();
+        $this->assertNull($campaign->branch_id);
+        $this->assertSame([], $campaign->target_branches);
+        $this->assertSame(['العليا'], $campaign->neighborhoods);
+        $this->assertSame(['kg', 'secondary'], $campaign->stages, 'المراحل تُحفظ بترتيبها التصاعدي');
+    }
+
+    public function test_publishing_from_review_requires_all_wizard_steps(): void
+    {
+        $this->actingAs($this->superAdmin())
+            ->post(route('campaigns.step.store', ['step' => 1]), $this->targeting());
+        $campaign = AdsCampaign::where('name', 'حملة KG 2026')->firstOrFail();
+
+        $this->actingAs($this->superAdmin())
+            ->post(route('campaigns.step.store', ['step' => 4]), ['campaign_id' => $campaign->id, 'commit' => 'launch'])
+            ->assertRedirect()
+            ->assertSessionHasErrors('step_form');
+
+        $this->assertSame('draft', $campaign->fresh()->status);
     }
 
     public function test_launch_is_blocked_until_wizard_steps_are_complete(): void
@@ -539,8 +609,9 @@ class CampaignM07Test extends TestCase
         $this->actingAs($otherUser)
             ->post(route('campaigns.step.store', ['step' => 2]), [
                 'campaign_id' => $campaign->id,
-                'target_grades' => ['الأول الابتدائي'],
-                'target_branches' => [Branch::firstOrFail()->id],
+                'headline' => 'اختراق',
+                'body' => 'اختراق',
+                'cta' => 'book_visit',
             ])
             ->assertStatus(403);
     }

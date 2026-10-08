@@ -5,7 +5,8 @@
 
 ## المتطلبات
 
-- PHP **8.2+** (الممتحَن: 8.2.29) مع امتدادات mbstring, pdo_mysql
+- PHP **8.2+** (الممتحَن: 8.3) مع امتدادات: **intl** (إلزامي — تنسيق الأرقام)، mbstring، pdo_mysql، openssl، fileinfo، ctype، tokenizer، xml، dom، xmlwriter، iconv، session
+  (`composer check-platform-reqs` يتحقق منها)
 - Composer 2.x
 - MySQL 8.x (الممتحَن: 8.4.7 عبر WAMP) أو SQLite للتطوير
 - Node.js 20+ (الممتحَن: 24)
@@ -26,14 +27,20 @@ npm run build                   # أو npm run dev
 php artisan serve               # http://127.0.0.1:8000
 ```
 
-حسابات تجريبية (القيم من `.env`، كلمة المرور الافتراضية `SF_ADMIN_PASSWORD` = `password`):
+حسابات تجريبية — **للتطوير المحلي فقط** (القيم من `.env`؛ كلمة المرور من `SF_ADMIN_PASSWORD`، وإن تُركت فارغة استُخدمت قيمة افتراضية ضعيفة، فاضبطها). البيانات التجريبية **لا تُزرع في الإنتاج** (`APP_ENV=production`):
 - `admin@example.test` — مدير عام (كل الصلاحيات)
 - `admissions@example.test` — مدير القبول (صلاحيات M01–M05 جزئية، لغرض إظهار حالة "نقص صلاحية")
+
+## النشر للإنتاج
+
+الإنتاج على مسار فرعي: `https://syntrix-eg.com/schoolfinder` (الـ API: `/schoolfinder/api/v1`).
+القالب: `.env.production.example` — والخطوات كاملة (الامتدادات، Apache، الكاش، cron، البريد، ClamAV،
+أول مؤسسة ومدير عبر `php artisan app:bootstrap`، الاسترجاع، فحوص ما بعد النشر) في **`docs/DEPLOYMENT.md`**.
 
 ## الاختبارات
 
 ```bash
-php artisan test        # 45 اختباراً (Feature + Unit) على SQLite :memory:
+php artisan test        # Feature + Unit على SQLite :memory: (phpunit.xml)
 ```
 
 ## البنية الحالية
@@ -51,3 +58,5 @@ php artisan test        # 45 اختباراً (Feature + Unit) على SQLite :me
 - `ROUTES.md` — المسارات
 - `DESIGN_SYSTEM.md` — الرموز والمكوّنات
 - `REPORT.md` — تقرير التحقق (Phase 1)
+- `DEPLOYMENT.md` — دليل النشر للإنتاج (Repair Phase 0)
+- `REFERENCE_CONFORMANCE.md` — مطابقة الإطار والتبويبات مع المرجع المعماري، والانحرافات الباقية

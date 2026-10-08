@@ -13,8 +13,9 @@
 /*
  * School Finder — Design Tokens
  * المصدر: "لوحة المؤسسة — ملف التسليم للمطوّر.pdf" (صفحة 9-10)
- * ملاحظة: القيمة المرجعية للون المميز هي #0F5E5A (المرجع البصري).
- * طلبت المهمة كتابياً #0F5E5F — تم اعتماد القيمة المرجعية وتوثيق التعارض في REPORT.
+ * اللون المميز (primary) موحَّد على الكحلي #13233B — نفس لون الحبر والزر الأساسي
+ * (طلب المالك 2026-10-07: الكحلي بدل الأخضر/التركوازي #0F5E5A في المشروع كله).
+ * ألوان الحالات الدلالية (green = نجاح، amber، red، blue، purple) باقية كما هي.
  */
 
 @theme {
@@ -25,53 +26,53 @@
     /* الألوان الأساسية — القيم من المرجع (صفحة 9) */
     --color-background: #F5F3EE;
     --color-surface: #FFFFFF;
-    --color-ink: #1D1C1A;
-    --color-muted: #5F5B53;
-    --color-primary: #0F5E5A;
-    --color-primary-50: #EDF5F4;
-    --color-primary-100: #E0EFEE;
-    --color-primary-200: #BFDEDC;
-    --color-primary-300: #8FC4C1;
-    --color-primary-400: #55A29E;
-    --color-primary-500: #2B807C;
-    --color-primary-600: #0F5E5A;
-    --color-primary-700: #0B4A47;
-    --color-primary-800: #083D3A;
+    --color-ink: #13233B;
+    --color-muted: #58616F;
+    --color-primary: #13233B;
+    --color-primary-50: #EEF1F6;
+    --color-primary-100: #E2E7EF;
+    --color-primary-200: #C4CDDB;
+    --color-primary-300: #98A6BC;
+    --color-primary-400: #62738F;
+    --color-primary-500: #34465F;
+    --color-primary-600: #13233B;
+    --color-primary-700: #0E1A2D;
+    --color-primary-800: #091220;
     --color-line: #E3DFD6;
 
     /* الشارات الدلالية */
-    --color-teal-100: #E1EFEE;
-    --color-teal-500: #1A7A76;
-    --color-teal-700: #0B4845;
+    --color-teal-100: #E2E7EF;
+    --color-teal-500: #34465F;
+    --color-teal-700: #13233B;
 
-    --color-green-100: #E4F3E8;
+    --color-green-100: #E3F1E7;
     --color-green-500: #1F7A3D;
-    --color-green-700: #14522A;
+    --color-green-700: #1A5C32;
 
-    --color-amber-100: #FBF0DC;
+    --color-amber-100: #FBEFD9;
     --color-amber-500: #B45309;
-    --color-amber-700: #7C3A08;
+    --color-amber-700: #7A3408;
 
-    --color-red-100: #FBE9E8;
-    --color-red-500: #B3261E;
-    --color-red-700: #7F1D1A;
+    --color-red-100: #FBE5E3;
+    --color-red-500: #B42318;
+    --color-red-700: #8E1B1B;
 
-    --color-blue-100: #E6EFF9;
+    --color-blue-100: #E4ECF7;
     --color-blue-500: #245FA6;
-    --color-blue-700: #1D4A82;
+    --color-blue-700: #1B4478;
 
     --color-purple-100: #F1EAF9;
     --color-purple-500: #5A32A3;
     --color-purple-700: #3F2376;
 
-    --color-gray-100: #ECEBE6;
+    --color-gray-100: #EEEBE4;
     --color-gray-500: #686C60;
-    --color-gray-700: #4A4E44;
+    --color-gray-700: #4C5565;
 
     /* قياسات اللوحة */
-    --radius-card: 0.75rem;
+    --radius-card: 1.125rem; /* 18px — لوحة التصميم */
     --radius-pill: 9999px;
-    --shadow-card: 0 1px 2px rgb(28 29 26 / 0.04), 0 1px 3px rgb(28 29 26 / 0.05);
+    --shadow-card: none;
     --shadow-pop: 0 8px 30px rgb(28 29 26 / 0.14);
 }
 
@@ -119,9 +120,10 @@
         align-items: center;
         justify-content: center;
         gap: 0.5rem;
-        border-radius: 0.5rem;
+        border-radius: 0.75rem;
+        min-height: 2.5rem; /* 40px — لوحة التصميم */
         padding: 0.5rem 0.875rem;
-        font-size: 0.8125rem;
+        font-size: 0.875rem;
         font-weight: 500;
         line-height: 1.25rem;
         cursor: pointer;
@@ -135,23 +137,26 @@
         outline-offset: 2px;
     }
 
+    /* الزر الأساسي كحلي (#13233B) وحومه أخضر داكن — لوحة التصميم */
     .sf-btn-primary {
-        background-color: var(--color-primary-600);
+        background-color: var(--color-ink);
+        border-color: var(--color-ink);
         color: #ffffff;
     }
 
     .sf-btn-primary:hover {
-        background-color: var(--color-primary-700);
+        background-color: #0E1A2D;
+        border-color: #0E1A2D;
     }
 
     .sf-btn-secondary {
         background-color: var(--color-surface);
-        border-color: var(--color-line);
+        border-color: #D8D3C8;
         color: var(--color-ink);
     }
 
     .sf-btn-secondary:hover {
-        background-color: var(--color-primary-50);
+        background-color: var(--color-background);
     }
 
     .sf-btn-ghost {
@@ -173,8 +178,10 @@
     }
 
     .sf-btn-sm {
+        min-height: 2rem;
         padding: 0.25rem 0.625rem;
         font-size: 0.75rem;
+        border-radius: 0.625rem;
     }
 
     .sf-btn-lg {
@@ -183,14 +190,16 @@
     }
 
     .sf-btn:disabled {
-        opacity: 0.5;
+        background-color: #EEEBE4;
+        border-color: var(--color-line);
+        color: #7C8495;
         cursor: not-allowed;
     }
 
     /* النماذج */
     .sf-label {
         display: block;
-        font-size: 0.75rem;
+        font-size: 0.8125rem;
         font-weight: 500;
         color: var(--color-ink);
         margin-bottom: 0.375rem;
@@ -210,11 +219,12 @@
 
     .sf-input {
         width: 100%;
-        border-radius: 0.5rem;
-        border: 1px solid var(--color-line);
+        min-height: 2.75rem; /* 44px — لوحة التصميم */
+        border-radius: 0.75rem;
+        border: 1px solid #D8D3C8;
         background-color: var(--color-surface);
         padding: 0.5rem 0.75rem;
-        font-size: 0.8125rem;
+        font-size: 0.875rem;
         color: var(--color-ink);
         transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
@@ -240,8 +250,8 @@
         gap: 0.375rem;
         border-radius: var(--radius-pill);
         padding: 0.125rem 0.625rem;
-        font-size: 0.6875rem;
-        font-weight: 500;
+        font-size: 0.75rem;
+        font-weight: 600;
         line-height: 1.25rem;
         white-space: nowrap;
     }
@@ -307,17 +317,18 @@
 
     .sf-table thead th {
         text-align: right;
-        font-size: 0.6875rem;
+        font-size: 0.75rem;
         font-weight: 600;
         color: var(--color-muted);
-        padding: 0.625rem 1rem;
+        padding: 0.625rem 0.75rem;
         border-bottom: 1px solid var(--color-line);
+        background-color: #FAF8F4;
         white-space: nowrap;
     }
 
     .sf-table tbody td {
-        padding: 0.75rem 1rem;
-        border-bottom: 1px solid var(--color-line);
+        padding: 0.6875rem 0.75rem;
+        border-bottom: 1px solid #EEEBE4;
         vertical-align: middle;
     }
 
@@ -326,7 +337,7 @@
     }
 
     .sf-table tbody tr:hover {
-        background-color: var(--color-primary-50);
+        background-color: #FAF8F4;
     }
 
     /* التبويبات */
@@ -342,8 +353,9 @@
         display: inline-flex;
         align-items: center;
         gap: 0.375rem;
-        padding: 0.5rem 0.75rem;
-        font-size: 0.8125rem;
+        padding: 0.75rem 0.25rem;
+        margin-inline-end: 1.25rem;
+        font-size: 0.875rem;
         font-weight: 500;
         color: var(--color-muted);
         border-bottom: 2px solid transparent;
@@ -352,46 +364,284 @@
         white-space: nowrap;
     }
 
+    /* شريط تبويبات طويل (الإعدادات: 13 تبويباً) يلتف على سطرين كما في لوحة التصميم بدل التمرير الخفي */
+    .sf-tabs.sf-tabs-wrap {
+        flex-wrap: wrap;
+        overflow-x: visible;
+        row-gap: 0;
+    }
+
     .sf-tab:hover {
         color: var(--color-ink);
     }
 
     .sf-tab-active {
-        color: var(--color-primary-700);
+        color: var(--color-ink);
         border-bottom-color: var(--color-primary-600);
         font-weight: 600;
     }
 
-    /* روابط التنقل */
+    .sf-tab-count {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 1.5rem;
+        padding: 0.0625rem 0.4375rem;
+        border-radius: 9999px;
+        font-size: 0.6875rem;
+        font-weight: 600;
+        line-height: 1.125rem;
+        background-color: var(--color-gray-100);
+        color: var(--color-muted);
+    }
+
+    /* تبويب ظاهر في الشريط ورابطه معطّل (مثل «النشاط» في ملف الطلب قبل أن تُبنى مواصفته). */
+    .sf-tab-disabled {
+        cursor: not-allowed;
+        color: #A8A69D;
+    }
+
+    .sf-tab-disabled:hover {
+        color: #A8A69D;
+    }
+
+    /* مقاطع الترشيح داخل الشاشة (المرجع البصري: «الكل 142» حبة داكنة والبقية بإطار) */
+    .sf-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-height: 2.25rem;
+        padding: 0.25rem 0.875rem;
+        border-radius: 9999px;
+        border: 1px solid var(--color-line);
+        background-color: var(--color-surface);
+        font-size: 0.8125rem;
+        font-weight: 500;
+        color: var(--color-ink);
+        white-space: nowrap;
+    }
+
+    .sf-chip:hover {
+        border-color: var(--color-primary-300);
+    }
+
+    .sf-chip-count {
+        border-radius: 9999px;
+        padding: 0 0.4375rem;
+        font-size: 0.6875rem;
+        font-weight: 600;
+        line-height: 1.25rem;
+        background-color: var(--color-gray-100);
+        color: var(--color-muted);
+    }
+
+    .sf-chip-active,
+    .sf-chip-active:hover {
+        background-color: var(--color-ink);
+        border-color: var(--color-ink);
+        color: #ffffff;
+    }
+
+    .sf-chip-active .sf-chip-count {
+        background-color: rgb(255 255 255 / 0.18);
+        color: #ffffff;
+    }
+
+
+    /* معالج الحملة (M07 S02) */
+    .sf-wizard-step {
+        display: block;
+        height: 100%;
+        border-radius: 0.875rem;
+        border: 1px solid var(--color-line);
+        padding: 0.875rem 1rem;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .sf-field-label {
+        display: block;
+        margin-bottom: 0.5rem;
+        font-size: 0.875rem;
+        font-weight: 600;
+        color: var(--color-ink);
+    }
+
+    .sf-field-hint {
+        margin-top: 0.5rem;
+        font-size: 0.75rem;
+        line-height: 1.5;
+        color: var(--color-muted);
+    }
+
+    .sf-input-lg {
+        min-height: 2.875rem;
+        padding: 0.625rem 0.875rem;
+        font-size: 0.9375rem;
+        border-radius: 0.625rem;
+    }
+
+    .sf-input:disabled {
+        background-color: var(--color-background);
+        color: var(--color-muted);
+        cursor: not-allowed;
+    }
+
+    .sf-pill {
+        display: inline-flex;
+        align-items: center;
+        border-radius: 9999px;
+        padding: 0.0625rem 0.625rem;
+        font-size: 0.6875rem;
+        font-weight: 600;
+        line-height: 1.375rem;
+        background-color: var(--color-gray-100);
+        color: var(--color-gray-700);
+    }
+
+    .sf-pill-required {
+        background-color: var(--color-red-100);
+        color: var(--color-red-700);
+    }
+
+    /* شرائح اختيار (المرحلة، المنهج، القناة، زر الإجراء): المختار ممتلئ بلون المؤسسة */
+    .sf-toggle-chip {
+        display: inline-flex;
+        align-items: center;
+        min-height: 2.75rem;
+        padding: 0.5rem 1.125rem;
+        border-radius: 9999px;
+        border: 1px solid var(--color-line);
+        background-color: var(--color-surface);
+        font-size: 0.875rem;
+        font-weight: 500;
+        color: var(--color-ink);
+        cursor: pointer;
+        user-select: none;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .sf-toggle-chip:hover {
+        border-color: var(--color-primary-300);
+    }
+
+    .sf-toggle-chip:focus-within {
+        outline: 2px solid var(--color-primary-400);
+        outline-offset: 2px;
+    }
+
+    .sf-toggle-chip.is-on {
+        background-color: var(--color-primary-600);
+        border-color: var(--color-primary-600);
+        color: #ffffff;
+        font-weight: 700;
+    }
+
+    /* شريط الإجراءات الثابت أسفل منطقة المحتوى (فوق الشريط السفلي على الهاتف) */
+    .sf-wizard-footer {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 3.5rem;
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        padding: 0.875rem 1rem;
+        background-color: var(--color-surface);
+        border-top: 1px solid var(--color-line);
+    }
+
+    @media (min-width: 64rem) {
+        .sf-wizard-footer {
+            right: 17rem; /* عرض القائمة الجانبية (يميناً في RTL) */
+            bottom: 0;
+            padding: 1rem 2rem;
+        }
+    }
+
+
+    /* روابط التنقل — الاسم يميناً ورمز الموديول يساراً (المرجع البصري) */
     .sf-nav-link {
         display: flex;
         align-items: center;
+        justify-content: space-between;
         gap: 0.75rem;
-        padding: 0.5625rem 0.75rem;
-        border-radius: 0.5rem;
-        font-size: 0.8125rem;
-        font-weight: 500;
-        color: var(--color-muted);
+        min-height: 2.75rem; /* 44px: مساحة لمس كافية على الهاتف أيضاً */
+        padding: 0.5rem 0.75rem;
+        border-radius: 0.75rem;
+        font-size: 0.875rem;
+        font-weight: 400;
+        color: #26354F;
         transition: background-color 0.15s ease, color 0.15s ease;
     }
 
     .sf-nav-link:hover {
-        background-color: var(--color-primary-50);
+        background-color: #E6E2D9;
         color: var(--color-ink);
     }
 
-    .sf-nav-link-active {
-        border-radius: 9999px;
-        background-color: var(--color-primary-600);
-        color: #ffffff;
-        box-shadow: 0 6px 16px -6px rgb(15 94 90 / 0.45);
+    .sf-nav-link:focus-visible {
+        outline: 2px solid var(--color-primary-400);
+        outline-offset: 1px;
     }
 
+    .sf-nav-code {
+        flex-shrink: 0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.6875rem;
+        letter-spacing: 0.02em;
+        color: #5B6476;
+        direction: ltr;
+        unicode-bidi: isolate;
+    }
+
+    /* الموديول النشط كحلي ورمزه بلون فاتح (موحَّد بلا أخضر) */
+    .sf-nav-link-active,
     .sf-nav-link-active:hover {
-        border-radius: 9999px;
-        background-color: var(--color-primary-700);
+        background-color: var(--color-ink);
         color: #ffffff;
-        box-shadow: 0 8px 20px -6px rgb(15 94 90 / 0.5);
+        font-weight: 600;
+    }
+
+    .sf-nav-link-active .sf-nav-code {
+        color: #C4CDDB;
+    }
+
+    .sf-desktop-tag {
+        margin-inline-start: auto;
+        flex-shrink: 0;
+        border-radius: 9999px;
+        padding: 0 0.5rem;
+        font-size: 0.625rem;
+        line-height: 1.125rem;
+        background-color: var(--color-gray-100);
+        color: var(--color-gray-700);
+    }
+
+    .sf-nav-link-active .sf-desktop-tag {
+        background-color: rgb(255 255 255 / 0.18);
+        color: #ffffff;
+    }
+
+    /* بطاقة المؤسسة أعلى القائمة الجانبية */
+    .sf-org-switch {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.625rem 0.875rem;
+        border-radius: 0.75rem;
+        border: 1px solid var(--color-line);
+        background-color: var(--color-surface);
+        color: var(--color-ink);
+    }
+
+    .sf-org-switch:focus-visible {
+        outline: 2px solid var(--color-primary-400);
+        outline-offset: 2px;
     }
 
     /* حقل البحث */
@@ -435,15 +685,87 @@
 
     /* الشريط العلوي */
     .sf-topbar {
-        height: 4rem;
+        height: 4.5rem;
         background-color: var(--color-surface);
         border-bottom: 1px solid var(--color-line);
     }
 
-    .sf-sidebar {
-        width: 15.5rem;
+    .sf-topbar .sf-search {
+        background-color: var(--color-background);
+        padding: 0.5625rem 0.875rem;
+    }
+
+    .sf-topbar-control {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.75rem;
+        height: 2.75rem;
+        padding: 0 0.875rem;
+        border-radius: 0.5rem;
+        border: 1px solid var(--color-line);
         background-color: var(--color-surface);
+        font-size: 0.875rem;
+        color: var(--color-ink);
+    }
+
+    .sf-topbar-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 2.75rem;
+        width: 2.75rem;
+        border-radius: 0.5rem;
+        border: 1px solid var(--color-line);
+        background-color: var(--color-surface);
+        color: var(--color-ink);
+    }
+
+    .sf-topbar-control:hover,
+    .sf-topbar-icon:hover {
+        background-color: var(--color-primary-50);
+    }
+
+    .sf-sidebar {
+        width: 17rem;
+        background-color: #EFECE5;
         border-inline-end: 1px solid var(--color-line);
+    }
+
+    /* الشريط السفلي للهاتف: أربعة تبويبات + «المزيد»، كل مساحة لمس ≥ 44px */
+    .sf-mobile-nav {
+        position: fixed;
+        inset-inline: 0;
+        bottom: 0;
+        z-index: 35;
+        background-color: var(--color-surface);
+        border-top: 1px solid var(--color-line);
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    .sf-mobile-nav-item {
+        display: flex;
+        min-height: 3.5rem;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.125rem;
+        font-size: 0.6875rem;
+        font-weight: 500;
+        color: var(--color-muted);
+    }
+
+    .sf-mobile-nav-item.is-active {
+        color: var(--color-primary-700);
+        font-weight: 700;
+    }
+
+    .sf-touch {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 2.75rem;
+        min-width: 2.75rem;
+        border-radius: 0.5rem;
     }
 
     /* الحوارات */
@@ -510,6 +832,329 @@
     }
 }
 
+/* M02 — قائمة العملاء وملف العميل (تصميم S01 وS06) */
+@layer components {
+    .sf-filter-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+        min-height: 2.25rem;
+        padding: 0.375rem 0.875rem;
+        border-radius: 9999px;
+        border: 1px solid var(--color-line);
+        background-color: var(--color-surface);
+        font-size: 0.8125rem;
+        color: var(--color-ink);
+        white-space: nowrap;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .sf-filter-pill:hover { border-color: var(--color-primary-300); }
+    .sf-filter-pill:focus-visible { outline: 2px solid var(--color-primary-400); outline-offset: 2px; }
+    .sf-filter-pill.is-set {
+        border-color: var(--color-primary-600);
+        background-color: var(--color-primary-50);
+        color: var(--color-primary-800);
+    }
+    /* شريط الحالات (M04 S01): شريحة بعدد؛ المختارة داكنة بلون الحبر. */
+    .sf-status-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-height: 2.25rem;
+        padding: 0.375rem 1rem;
+        border-radius: 9999px;
+        border: 1px solid var(--color-line);
+        background-color: var(--color-surface);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--color-ink);
+        white-space: nowrap;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .sf-status-chip:hover { border-color: var(--color-primary-300); }
+    .sf-status-chip:focus-visible { outline: 2px solid var(--color-primary-400); outline-offset: 2px; }
+    .sf-status-count {
+        display: inline-flex;
+        align-items: center;
+        min-height: 1.25rem;
+        padding: 0 0.5rem;
+        border-radius: 9999px;
+        background-color: var(--color-gray-100);
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--color-gray-700);
+        font-variant-numeric: tabular-nums;
+    }
+    .sf-status-chip.is-on {
+        border-color: var(--color-ink);
+        background-color: var(--color-ink);
+        color: #fff;
+    }
+    .sf-status-chip.is-on .sf-status-count {
+        background-color: rgb(255 255 255 / 0.18);
+        color: #fff;
+    }
+    .sf-menu-item {
+        display: block;
+        border-radius: 0.5rem;
+        padding: 0.5rem 0.625rem;
+        font-size: 0.8125rem;
+        color: var(--color-ink);
+    }
+    .sf-menu-item:hover, .sf-menu-item:focus-visible { background-color: var(--color-primary-50); outline: none; }
+    .sf-menu-item.is-on { font-weight: 700; color: var(--color-primary-700); background-color: var(--color-primary-50); }
+
+    .sf-bulk-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        border-radius: 0.875rem;
+        background-color: var(--color-ink);
+        color: #fff;
+        padding: 0.5rem 0.75rem 0.5rem 0.5rem;
+        box-shadow: var(--shadow-pop);
+    }
+    .sf-bulk-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+        min-height: 2.25rem;
+        padding: 0.375rem 0.875rem;
+        border-radius: 0.625rem;
+        border: 1px solid rgb(255 255 255 / 0.22);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: #fff;
+    }
+    .sf-bulk-btn:hover { background-color: rgb(255 255 255 / 0.1); }
+    .sf-bulk-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+    .sf-lead-row.is-previewed > td { background-color: var(--color-primary-50); }
+    .sf-lead-row.is-selected > td { background-color: rgb(19 35 59 / 0.04); }
+
+    .sf-facts {
+        display: grid;
+        grid-template-columns: repeat(1, minmax(0, 1fr));
+        border: 1px solid var(--color-line);
+        border-radius: 0.875rem;
+        background-color: var(--color-surface);
+    }
+    @media (min-width: 640px) { .sf-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (min-width: 1024px) { .sf-facts { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+    .sf-facts > div { padding: 0.875rem 1rem; border-color: var(--color-line); }
+    @media (min-width: 1024px) { .sf-facts > div + div { border-inline-start-width: 1px; } }
+    .sf-facts dt { font-size: 0.6875rem; color: var(--color-muted); }
+    .sf-facts dd { margin-top: 0.25rem; font-size: 0.875rem; font-weight: 600; color: var(--color-ink); }
+
+    .sf-avatar-lg {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 3.25rem;
+        height: 3.25rem;
+        border-radius: 9999px;
+        background-color: var(--color-primary-100);
+        color: var(--color-primary-800);
+        font-size: 1.375rem;
+        font-weight: 700;
+        flex-shrink: 0;
+    }
+
+    .sf-form-section + .sf-form-section { border-top: 1px solid var(--color-line); }
+    .sf-from-lead {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        margin-top: 0.375rem;
+        font-size: 0.6875rem;
+        font-weight: 600;
+        color: var(--color-green-700);
+    }
+    .sf-req-note { margin-top: 0.375rem; font-size: 0.6875rem; color: var(--color-muted); }
+    .sf-req-note.is-first-save { color: var(--color-amber-700); font-weight: 600; }
+    .sf-input.is-attention { border-color: var(--color-amber-500); box-shadow: 0 0 0 3px var(--color-amber-100); }
+
+    .sf-lock-band {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        border-top: 1px solid var(--color-line);
+        background-color: var(--color-background);
+        padding: 0.875rem 1.25rem;
+        border-radius: 0 0 0.875rem 0.875rem;
+    }
+
+    .sf-check-item { display: flex; gap: 0.625rem; padding: 0.5rem 0; }
+    .sf-check-dot {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 1.25rem; height: 1.25rem; border-radius: 9999px; flex-shrink: 0; margin-top: 0.0625rem;
+        border: 1.5px solid var(--color-line); color: transparent;
+    }
+    .sf-check-dot.is-done { background-color: var(--color-green-700); border-color: transparent; color: #fff; }
+}
+
+/* M03 — تقويم الزيارات والمواعيد */
+@layer components {
+    .sf-segmented {
+        display: inline-flex;
+        border: 1px solid var(--color-line);
+        border-radius: 0.75rem;
+        background-color: var(--color-surface);
+        overflow: hidden;
+    }
+    .sf-segmented a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 2.5rem;
+        padding: 0.375rem 1.125rem;
+        font-size: 0.875rem;
+        color: var(--color-ink);
+    }
+    .sf-segmented a:hover { background-color: var(--color-background); }
+    .sf-segmented a.is-on { background-color: var(--color-ink); color: #fff; font-weight: 700; }
+    .sf-segmented a:focus-visible { outline: 2px solid var(--color-primary-400); outline-offset: -2px; }
+
+    .sf-icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 2.5rem;
+        height: 2.5rem;
+        border: 1px solid var(--color-line);
+        border-radius: 0.75rem;
+        background-color: var(--color-surface);
+        color: var(--color-ink);
+    }
+    .sf-icon-btn:hover { border-color: var(--color-primary-300); }
+    .sf-icon-btn:focus-visible { outline: 2px solid var(--color-primary-400); outline-offset: 2px; }
+
+    .sf-cal {
+        display: grid;
+        grid-template-columns: 5rem repeat(var(--cols), minmax(9.5rem, 1fr));
+        min-width: calc(5rem + var(--cols) * 9.5rem);
+    }
+    .sf-cal.is-day { grid-template-columns: 5rem minmax(0, 1fr); min-width: 0; }
+    .sf-cal > * { border-color: var(--color-line); }
+    .sf-cal-corner, .sf-cal-head { border-bottom: 1px solid var(--color-line); }
+    .sf-cal-head { padding: 0.875rem 1rem; border-inline-start: 1px solid var(--color-line); }
+    .sf-cal-head.is-off { background-color: var(--color-background); }
+    .sf-cal-time {
+        padding: 0.75rem 0.75rem;
+        font-size: 0.8125rem;
+        color: var(--color-muted);
+        border-bottom: 1px solid var(--color-line);
+        direction: ltr;
+        text-align: right;
+    }
+    .sf-cal-cell {
+        min-height: 6.75rem;
+        padding: 0.1875rem;
+        border-inline-start: 1px solid var(--color-line);
+        border-bottom: 1px solid var(--color-line);
+        display: flex;
+        flex-direction: column;
+        gap: 0.1875rem;
+    }
+    .sf-cal-cell.is-off { background-color: var(--color-background); }
+    .sf-cal-closed {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.25rem;
+        text-align: center;
+        font-size: 0.8125rem;
+        color: var(--color-muted);
+        border-inline-start: 1px solid var(--color-line);
+        border-bottom: 1px solid var(--color-line);
+        background: repeating-linear-gradient(135deg, transparent 0 10px, rgb(28 29 26 / 0.025) 10px 20px);
+    }
+    .sf-cal-pill {
+        display: inline-flex;
+        align-items: center;
+        border-radius: 9999px;
+        padding: 0 0.625rem;
+        font-size: 0.6875rem;
+        font-weight: 600;
+        line-height: 1.375rem;
+        background-color: var(--color-gray-100);
+        color: var(--color-gray-700);
+    }
+    .sf-cal-pill.is-today { background-color: var(--color-teal-100); color: var(--color-teal-700); }
+
+    /* بطاقة الموعد — الحالة مكتوبة دائماً، واللون مساعد فقط */
+    .sf-appt {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.0625rem;
+        width: 100%;
+        flex: 1 1 auto;
+        border-radius: 0.5rem;
+        padding: 0.5rem 0.75rem;
+        text-align: start;
+        font-size: 0.8125rem;
+        line-height: 1.4;
+        transition: box-shadow 0.15s ease;
+    }
+    .sf-appt:hover { box-shadow: var(--shadow-card); }
+    .sf-appt:focus-visible { outline: 2px solid var(--color-primary-600); outline-offset: 1px; }
+    .sf-appt-time { font-weight: 700; direction: ltr; }
+    .sf-appt-name { font-weight: 700; color: var(--color-ink); }
+    .sf-appt-meta { font-size: 0.75rem; opacity: 0.9; }
+    .sf-appt-status { font-weight: 700; }
+
+    .sf-appt-booked { background-color: var(--color-blue-100); color: var(--color-blue-700); }
+    .sf-appt-confirmed { background-color: var(--color-teal-100); color: var(--color-teal-700); }
+    .sf-appt-done { background-color: var(--color-green-100); color: var(--color-green-700); }
+    .sf-appt-no_show { background-color: var(--color-red-100); color: var(--color-red-700); }
+    .sf-appt-cancelled { background-color: var(--color-gray-100); color: var(--color-gray-700); }
+    .sf-appt.sf-appt-cancelled .sf-appt-time,
+    .sf-appt.sf-appt-cancelled .sf-appt-name,
+    .sf-appt.sf-appt-cancelled .sf-appt-meta,
+    .sf-appt-mini.sf-appt-cancelled span:not(:last-child) { text-decoration: line-through; }
+    .sf-appt.sf-appt-cancelled .sf-appt-name { color: var(--color-gray-700); }
+
+    .sf-appt-chip { border-radius: 9999px; padding: 0.125rem 0.625rem; font-size: 0.75rem; font-weight: 700; }
+    .sf-legend-swatch { width: 0.75rem; height: 0.75rem; border-radius: 0.1875rem; }
+
+    .sf-month {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(8.5rem, 1fr));
+        min-width: 59.5rem;
+    }
+    .sf-month-head {
+        padding: 0.625rem 0.75rem;
+        font-size: 0.8125rem;
+        font-weight: 700;
+        border-bottom: 1px solid var(--color-line);
+        border-inline-start: 1px solid var(--color-line);
+    }
+    .sf-month-cell {
+        min-height: 7.5rem;
+        padding: 0.5rem;
+        border-bottom: 1px solid var(--color-line);
+        border-inline-start: 1px solid var(--color-line);
+    }
+    .sf-month-cell.is-off { background-color: var(--color-background); }
+    .sf-month-cell.is-out { opacity: 0.55; }
+    .sf-month-cell.is-today { box-shadow: inset 0 0 0 2px var(--color-primary-300); }
+    .sf-appt-mini {
+        display: flex;
+        align-items: center;
+        gap: 0.375rem;
+        width: 100%;
+        border-radius: 0.375rem;
+        padding: 0.1875rem 0.4375rem;
+        font-size: 0.6875rem;
+        text-align: start;
+    }
+    .sf-appt-mini:focus-visible { outline: 2px solid var(--color-primary-600); outline-offset: 1px; }
+}
+
 @layer utilities {
     /* عزل الاتجاه للقيم اللاتينية داخل النص العربي */
     .bidi-ltr {
@@ -524,3 +1169,158 @@
         max-width: 100%;
     }
 }
+/* === m03 === */
+/* قائمة الزيارات (M03 S02): كل موعد tbody من صفين — البيانات ثم الإجراءات وأسباب المنع — بفاصل واحد بين المواعيد. */
+.m03-list tbody.m03-row tr:first-child td { border-bottom: 0; padding-bottom: 0.375rem; }
+.m03-list tbody.m03-row tr.m03-actions-row td { border-bottom: 1px solid var(--color-line); padding-top: 0.375rem; padding-bottom: 0.875rem; }
+.m03-list tbody.m03-row:last-of-type tr.m03-actions-row td { border-bottom: 0; }
+.m03-list tbody.m03-row tr:hover { background-color: transparent; }
+.m03-list tbody.m03-row:hover tr { background-color: #FAF8F4; }
+/* === end m03 === */
+/* === m06 === */
+/* M06 ملف المؤسسة (لوحة التصميم ص 28–37): صف مفتاح/قيمة، شريط ملاحظة، جدول شبكي، عنصر نائب، حقول النموذج. */
+@layer components {
+    .m06-card { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 18px; }
+    .m06-title { margin: 0; font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--color-ink); }
+    .m06-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid #F0EDE6; font-size: 13px; }
+    .m06-row .k { color: var(--color-muted); }
+    .m06-row .v { font-weight: 500; text-align: left; }
+    .m06-info { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: #FAF8F4; border-bottom: 1px solid #EEEBE4; font-size: 12px; color: var(--color-ink); }
+    .m06-ph { background: #EEEBE4; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #5B6476; font-size: 12px; overflow: hidden; }
+    .m06-gh { display: grid; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--color-line); background: #FAF8F4; font-size: 12px; font-weight: 600; color: var(--color-muted); }
+    .m06-gr { display: grid; gap: 12px; align-items: center; padding: 11px 16px; border-bottom: 1px solid #EEEBE4; font-size: 13px; }
+    .m06-fld label, .m06-fld .m06-lbl { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; color: var(--color-ink); }
+    .m06-fld input:not([type=checkbox]):not([type=radio]):not([type=file]), .m06-fld textarea, .m06-fld select {
+        width: 100%; box-sizing: border-box; border: 1px solid #D8D3C8; border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 14px; background: #FFFFFF; color: var(--color-ink);
+    }
+    .m06-fld input:not([type=checkbox]):not([type=radio]):not([type=file]), .m06-fld select { height: 44px; padding: 0 12px; }
+    .m06-fld .hint { font-size: 12px; color: var(--color-muted); margin-top: 6px; }
+    .m06-fld .need { color: #7A3408; }
+    .m06-btn-xs { min-height: 30px !important; height: 30px; padding: 0 10px !important; font-size: 12px !important; }
+    .m06-btn-s { min-height: 32px !important; height: 32px; padding: 0 10px !important; font-size: 13px !important; }
+    .m06-bd { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .m06-bd.b-teal { background: #E2E7EF; color: #13233B; } .m06-bd.b-amber { background: #FBEFD9; color: #7A3408; }
+    .m06-bd.b-red { background: #FBE5E3; color: #8E1B1B; } .m06-bd.b-blue { background: #E4ECF7; color: #1B4478; }
+    .m06-bd.b-green { background: #E3F1E7; color: #1A5C32; } .m06-bd.b-gray { background: #EEEBE4; color: #4C5565; }
+    .m06-emp { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 44px 24px; text-align: center; }
+    .m06-emp h3 { margin: 0; font-size: 15px; font-weight: 600; }
+    .m06-emp p { margin: 0; font-size: 13px; color: var(--color-muted); max-width: 420px; line-height: 1.7; }
+    .m06-note { margin: 10px 0 0; font-size: 12px; line-height: 1.8; color: var(--color-muted); }
+}
+/* === end m06 === */
+/* === m08 === */
+@layer components {
+    /* صفوف «مفتاح ← قيمة» في البطاقات الجانبية لشاشات التقارير (لوحة التصميم ص 45–52). */
+    .m08-row { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.5625rem 0; border-bottom: 1px solid #F0EDE6; font-size: 0.8125rem; }
+    .m08-row > .k { color: var(--color-muted); }
+    .m08-row > .v { font-weight: 500; text-align: left; }
+    /* مؤشر رقمي داخل بطاقة (ظهور، فرص، طلبات…). */
+    .m08-met { padding: 0.875rem 1rem; background-color: #FAF8F4; border-radius: 0.625rem; display: flex; flex-direction: column; gap: 0.25rem; }
+    /* شريط توضيح الوحدة أعلى البطاقة. */
+    .m08-info { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1.25rem; background-color: #FAF8F4; border-bottom: 1px solid #EEEBE4; font-size: 0.75rem; }
+    /* مرشّح ظاهر لا يُرشّح في هذه النسخة (aria-disabled + سبب مكتوب). */
+    .m08-chip-off, .m08-chip-off:hover { background-color: #F4F1EA; border-color: #E3DFD6; color: #4C5565; cursor: default; }
+    .m08-track { flex-grow: 1; height: 0.625rem; background-color: #EEEBE4; border-radius: 9999px; overflow: hidden; display: flex; }
+    .m08-fill { height: 100%; background-color: var(--color-primary); border-radius: 9999px; }
+    .m08-empty { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2.875rem 1.5rem; text-align: center; }
+    .m08-empty h2 { margin: 0; font-size: 0.9375rem; font-weight: 600; }
+    .m08-empty p { margin: 0; font-size: 0.8125rem; color: var(--color-muted); max-width: 26.25rem; line-height: 1.7; }
+}
+/* === end m08 === */
+/* === m11 === */
+@layer components {
+    .m11-grid { display: grid; gap: 1.25rem; align-items: start; grid-template-columns: minmax(0, 1fr); }
+    @media (min-width: 1024px) { .m11-grid { grid-template-columns: minmax(0, 1fr) 340px; } }
+    .m11-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 0; border-bottom: 1px solid #F0EDE6; }
+    .m11-kv { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.55rem 0; border-bottom: 1px solid #F0EDE6; font-size: 0.8125rem; }
+    .m11-kv dt { color: var(--color-muted); }
+    .m11-kv dd { margin: 0; font-weight: 500; text-align: left; }
+    .m11-chip { display: inline-flex; align-items: center; height: 1.25rem; padding: 0 0.5rem; border-radius: 999px; font-size: 0.6875rem; font-weight: 500; background: #EEEBE4; color: #4C5565; }
+    .m11-chip-amber { background: #FBEFD9; color: #7A3408; }
+    .m11-empty { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2.25rem 1.5rem; text-align: center; }
+    .m11-empty h3 { margin: 0; font-size: 0.9375rem; font-weight: 600; }
+    .m11-empty p { margin: 0; font-size: 0.8125rem; color: var(--color-muted); max-width: 26rem; line-height: 1.7; }
+    .m11-banner { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1.25rem; background: #E2E7EF; color: #13233B; border-radius: 10px; flex-wrap: wrap; }
+    .m11-warn { display: flex; align-items: center; gap: 0.6rem; padding: 0.75rem 1.25rem; background: #FBEFD9; color: #7A3408; font-size: 0.75rem; border-top: 1px solid #F0DDBA; }
+    .m11-conflict { border-color: #B4453C; background: #FBF0EF; }
+    .m11-dialog { width: min(36rem, calc(100vw - 2rem)); border: 1px solid var(--color-line); border-radius: 18px; padding: 1.25rem 1.5rem; color: var(--color-ink); }
+    .m11-dialog::backdrop { background: rgba(19, 35, 59, 0.35); }
+    .m11-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+    .m11-table th { text-align: right; font-weight: 600; font-size: 0.75rem; color: #58616F; padding: 0.625rem 0.75rem; border-bottom: 1px solid var(--color-line); background: #FAF8F4; white-space: nowrap; }
+    .m11-table td { padding: 0.7rem 0.75rem; border-bottom: 1px solid #EEEBE4; vertical-align: middle; }
+    .m11-opt { display: inline-flex; align-items: center; height: 2rem; padding: 0 0.75rem; border-radius: 999px; border: 1px solid #D8D3C8; background: #fff; font-size: 0.75rem; color: var(--color-ink); cursor: pointer; }
+    .m11-opt:disabled { cursor: not-allowed; color: #7C8495; background: #F2EFE9; }
+    .m11-drop { border: 1px dashed #CFC9BC; border-radius: 14px; padding: 1.75rem 1rem; text-align: center; }
+    /* روابط خضراء داخل صفوف المفتاح/القيمة (أين يظهر، ما لا يُضبط هنا، سجل التدقيق). */
+    .m11-kv a, .m11-link { color: var(--color-primary); font-weight: 600; text-decoration: none; }
+    .m11-kv a:hover, .m11-link:hover { text-decoration: underline; }
+    /* ملاحظة محايدة أسفل البطاقة (معلومة لا تحذير). */
+    .m11-note { display: flex; align-items: center; gap: 0.6rem; padding: 0.75rem 1.25rem; background: #FAF8F4; color: var(--color-ink); font-size: 0.75rem; border-top: 1px solid #EEEBE4; }
+    /* قائمة منسدلة بسهم واحد مرسوم (بدل سهم المتصفح). */
+    .m11-select { appearance: none; -webkit-appearance: none; padding-left: 2.25rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2358616F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: left 0.75rem center; }
+}
+/* === end m11 === */
+/* === m12 === */
+/* خريطة الاعتماديات (جاهزية التشغيل ص 81): عقد مطلقة الموضع بأبعاد لوحة التصميم. */
+@layer components {
+    .m12-map-fit { position: relative; width: 100%; overflow: hidden; }
+    .m12-map-fit > .m12-map { position: absolute; top: 0; right: 0; transform-origin: top right; }
+    .m12-map { position: relative; width: 1100px; height: 552px; background: #FCFBF8; border: 1px solid #EEEBE4; border-radius: 10px; }
+    .m12-node { position: absolute; width: 180px; height: 56px; padding: 8px 11px; border-radius: 10px; border: 1px solid #D8D3C8; background: #FFFFFF; }
+    .m12-node:focus-visible { outline: 2px solid var(--color-primary-600); outline-offset: 2px; }
+    .m12-node.is-done { background: #E3F1E7; border-color: #1A5C32; }
+    .m12-node.is-locked { background: #EEEBE4; border-color: #C9C4B8; color: var(--color-muted); }
+    .m12-node.is-optional { border-style: dashed; }
+    .m12-line-h { position: absolute; border-top: 2px solid #B0AA9C; }
+    .m12-line-v { position: absolute; border-right: 2px solid #B0AA9C; }
+    .m12-head-l { position: absolute; width: 0; height: 0; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-right: 7px solid #B0AA9C; }
+    .m12-head-u { position: absolute; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 7px solid #B0AA9C; }
+    .m12-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 4px; border: 1px solid #D8D3C8; background: #FFFFFF; }
+    .m12-swatch.is-done { background: #E3F1E7; border-color: #1A5C32; }
+    .m12-swatch.is-locked { background: #EEEBE4; border-color: #C9C4B8; }
+    .m12-swatch.is-optional { border-style: dashed; border-color: #1B4478; }
+}
+/* === end m12 === */
+
+/* === fx-leads === */
+/* صف الجدول وأزرار إجرائه وحدة واحدة (ص 5، 68، 69): لا فاصل بينهما، والفاصل بين الوحدات فقط. */
+.sf-table tbody.sf-row-group > tr:not(:last-child) > td { border-bottom: none; }
+.sf-table tbody.sf-row-group:not(:last-child) > tr:last-child > td { border-bottom: 1px solid #EEEBE4; }
+.sf-table tbody.sf-row-group > tr:hover { background-color: transparent; }
+.sf-table tbody.sf-row-group:hover > tr { background-color: #FAF8F4; }
+/* الصف المختار: تظليل + شريط مميّز على طرف البداية للوحدة كلها. */
+.sf-table tbody.sf-row-group.is-previewed > tr { background-color: #F5F3EE; }
+.sf-table tbody.sf-row-group.is-previewed > tr > td:first-child { box-shadow: inset -3px 0 0 var(--color-primary-600); }
+/* === end fx-leads === */
+/* === fx-leads (2) === */
+/* أقسام نموذج التقديم (ص 5): رقم القسم في دائرة. */
+.sf-step-badge { display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 999px; background: #EEEBE4; color: var(--color-ink); font-size: 0.75rem; font-weight: 700; flex-shrink: 0; }
+/* شريط القفل كهرماني حين يكون الحفظ مقفلاً. */
+.sf-lock-band.is-locked { background-color: #FBEFD9; border-top-color: #F1D9A8; }
+.sf-lock-band.is-locked .sf-lock-text { color: #7A4A0B; }
+.sf-lock-band .sf-lock-text { color: var(--color-muted); }
+/* === end fx-leads (2) === */
+/* === fx-growth === */
+/* معالج الحملة (تصميم M07 S02–S05): مقياس الحقول والشرائح كما في لوحة التصميم — حقل 44px/14px، تسمية 13px، شريحة خيار 38px/13px وقالب 36px. */
+.m07-wz .sf-input-lg { min-height: 2.75rem; padding: 0.5rem 0.75rem; font-size: 0.875rem; border-radius: 0.75rem; }
+.m07-wz .sf-field-label { font-size: 0.8125rem; font-weight: 500; margin-bottom: 0.375rem; }
+.m07-wz .sf-field-hint { margin-top: 0.375rem; }
+.m07-wz .sf-toggle-chip { min-height: 2.375rem; padding: 0 0.875rem; font-size: 0.8125rem; }
+.m07-wz .sf-toggle-chip.is-on { font-weight: 600; }
+.m07-wz .sf-toggle-chip.m07-chip-s { min-height: 2.25rem; padding: 0 0.75rem; }
+.m07-wz input.truncate { text-overflow: ellipsis; }
+/* === end fx-growth === */
+/* === fx3-leads === */
+/* يوم مغلق في التقويم: الخلية التي تحمل موعدًا قائمًا تعلو شريط «إجازة الفرع» دون أن تحجبه بلون. */
+.sf-cal-cell.is-over-closed { position: relative; z-index: 1; border: 0; background: transparent; min-height: 0; }
+.sf-appt.is-conflict, .sf-appt-mini.is-conflict { box-shadow: inset 0 0 0 2px var(--color-red-500); }
+.sf-appt-conflict { margin-top: 0.125rem; font-size: 0.6875rem; font-weight: 700; color: var(--color-red-700); }
+/* === end fx3-leads === */
+
+/* === fx3-settings === */
+/* «قيم أخرى»: قسم ثانوي مطويّ — خلفية أخف من البطاقات الأساسية. */
+.m11-others { background: #FAF9F6; box-shadow: none; }
+.m11-others > summary { list-style: none; }
+.m11-others > summary::-webkit-details-marker { display: none; }
+.m11-others[open] .m11-others-chev { transform: rotate(180deg); }
+/* === end fx3-settings === */

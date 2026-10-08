@@ -13,9 +13,11 @@ use App\Models\Application;
 use App\Models\ApplicationDocument;
 use App\Models\Opportunity;
 use App\Models\User;
+use App\Http\Controllers\ApplicationController as WebApplicationController;
 use App\Services\ApplicationService;
 use App\Services\DocumentFileService;
 use App\Services\PermissionScopeService;
+use App\Services\SubscriptionLimitWarning;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,6 +45,7 @@ class ApplicationController extends ApiController
     public function __construct(
         private readonly ApplicationService $applications,
         private readonly DocumentFileService $files,
+        private readonly SubscriptionLimitWarning $limits,
     ) {}
 
     /**
@@ -57,7 +60,11 @@ class ApplicationController extends ApiController
             'academic_year_id',
             AcademicYear::where('organization_id', $this->organizationId($request))->pluck('id')->all(),
         );
-        $status = $this->filterIn($request, 'status', ApplicationService::validStatuses());
+        // الحالة: حالة الطلب الفعلية أو حالة مشتقة من شريط حالات M04 S01
+        // (يحتاج استكمالًا · تنتظر تقييمًا أو مقابلة · تنتظر قرارًا · مقبولة…).
+        $status = $this->filterIn($request, 'status', array_values(array_unique([
+            ...ApplicationService::validStatuses(), ...WebApplicationController::LIST_STATUSES,
+        ])));
 
         $base = $this->scopedQuery($request, Application::class);
         $counts = $this->counts($base);
@@ -68,7 +75,7 @@ class ApplicationController extends ApiController
         $paginator = $this->paginateQuery(
             $request,
             $this->applySort($request, $tabbed, ['last_activity_at', 'created_at', 'status'], 'last_activity_at')
-                ->with(['branch', 'academicYear', 'assignee'])
+                ->with(['branch', 'academicYear', 'assignee', 'opportunity.campaign:id,name', 'documents', 'interviews'])
                 // المطلوب غير المعتمد فقط: العدّاد معناه للعميل
                 // «مستندات ناقصة» لا «عدد المستندات».
                 ->withCount([
@@ -108,6 +115,7 @@ class ApplicationController extends ApiController
 
         return ApiEnvelope::created(
             ApplicationResource::make($application->load(['branch', 'academicYear', 'assignee', 'documents'])),
+            meta: $this->limits->metaFor($request->user(), 'applications'),
         );
     }
 
@@ -443,6 +451,13 @@ class ApplicationController extends ApiController
                 'label' => __('messages.applications.tabs.'.$key),
             ])->values()->all(),
             'statuses' => ApplicationService::pipelineStatuses(),
+            // شريط حالات القائمة (M04 S01) بأعداده الحالية في نطاق المستخدم.
+            'list_statuses' => collect(WebApplicationController::LIST_STATUSES)->map(fn (string $key) => [
+                'key' => $key,
+                'label' => __('messages.applications.list.s_'.$key),
+                'primary' => in_array($key, WebApplicationController::PRIMARY_STATUSES, true),
+                'count' => WebApplicationController::applyListStatus($this->scopedQuery($request, Application::class), $key)->count(),
+            ])->values()->all(),
             'decision_types' => collect(config('schoolfinder.application.decision_types', []))
                 ->map(fn (string $key) => [
                     'key' => $key,
@@ -508,7 +523,7 @@ class ApplicationController extends ApiController
         }
 
         if ($status !== null) {
-            $query->where('status', $status);
+            $query = WebApplicationController::applyListStatus($query, $status);
         }
 
         return $query;

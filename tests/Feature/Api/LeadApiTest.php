@@ -582,9 +582,14 @@ class LeadApiTest extends ApiTestCase
 
         $fields = array_column($response->json('errors'), 'field');
 
-        foreach (['branch_id', 'academic_year_id', 'grade', 'first_name', 'phone', 'source'] as $required) {
+        foreach (['branch_id', 'first_name', 'phone', 'source'] as $required) {
             $this->assertContains($required, $fields);
         }
+
+        // C-2 (Phase 2): الفرصة قد تكون ناقصة — العام والصف لم يعودا مطلوبين عند الإنشاء
+        // (PDF «السجل يُسمح بأن يكون ناقصًا»)؛ يشترطهما الوسم «جاهز» وأول حفظ للطلب.
+        $this->assertNotContains('academic_year_id', $fields);
+        $this->assertNotContains('grade', $fields);
     }
 
     public function test_creating_a_lead_rejects_a_source_outside_the_reference(): void

@@ -23,6 +23,11 @@ class DeliveryLog extends Model
         'delivered_at',
         'read_at',
         'error',
+        // M12 «سجل التسليم» (0120): المنفّذ وطريق الإرسال وسبب الفشل وعدد المحاولات.
+        'sent_by',
+        'transport',
+        'failure_reason',
+        'attempts',
     ];
 
     protected function casts(): array
@@ -31,6 +36,7 @@ class DeliveryLog extends Model
             'sent_at' => 'datetime',
             'delivered_at' => 'datetime',
             'read_at' => 'datetime',
+            'attempts' => 'integer',
         ];
     }
 
@@ -58,6 +64,12 @@ class DeliveryLog extends Model
     public function application(): BelongsTo
     {
         return $this->belongsTo(Application::class);
+    }
+
+    /** المنفّذ: العضو الذي أرسل الرسالة أو سجّل إرسالها. */
+    public function sender(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'sent_by');
     }
 
     public function getStatusLabelAttribute(): string

@@ -12,6 +12,8 @@ class OrganizationFollower extends Model
         'contact',
         'source',
         'followed_at',
+        'interest_stage',
+        'branch_id',
     ];
 
     protected function casts(): array

@@ -42,6 +42,26 @@ class PermissionScopeService
     }
 
     /**
+     * أول موديول يستطيع المستخدم فتح شاشته، بترتيب الكتالوج (ترتيب القائمة الجانبية).
+     * تستعمله EnsureModuleAccess لتوجيه من لا يملك m01.screen بعيداً عن الرئيسية (S-2)
+     * بدل تركه على صفحة منع. null = لا موديول مسموح.
+     */
+    public static function firstViewableModule($user, ?string $except = null): ?string
+    {
+        if ($user === null) {
+            return null;
+        }
+
+        foreach (array_keys(\App\Support\ModuleCatalog::all()) as $code) {
+            if ($code !== $except && self::canViewModule($user, $code)) {
+                return $code;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * هل يملك المستخدم صلاحية مستقلة (تصدير/مستند)؟
      */
     public static function can($user, string $module, string $level): bool

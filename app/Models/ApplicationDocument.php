@@ -42,6 +42,10 @@ class ApplicationDocument extends Model
         'scan_engine',
         'scan_detail',
         'scanned_at',
+        // M04 S03 T2: «رفض مع سبب».
+        'rejection_reason',
+        'reviewed_by',
+        'reviewed_at',
     ];
 
     protected function casts(): array
@@ -53,6 +57,7 @@ class ApplicationDocument extends Model
             'uploaded_at' => 'datetime',
             'quarantined_until' => 'datetime',
             'scanned_at' => 'datetime',
+            'reviewed_at' => 'datetime',
             'size_bytes' => 'integer',
             'uploaded_by' => 'integer',
         ];
@@ -67,6 +72,17 @@ class ApplicationDocument extends Model
     public function application(): BelongsTo
     {
         return $this->belongsTo(Application::class);
+    }
+
+    /** إصدارات الملف (الأحدث أولاً). */
+    public function versions(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ApplicationDocumentVersion::class)->orderByDesc('version');
+    }
+
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
     }
 
     public function uploader(): BelongsTo

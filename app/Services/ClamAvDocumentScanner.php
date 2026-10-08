@@ -15,10 +15,13 @@ use Illuminate\Contracts\Container\Container;
  * وواجهة `DocumentScanner` تجعل الاستبدال ممكناً بلا لمس منطق
  * التنزيل.
  *
- * لذلك **هذه ليست آمنة للإنتاج بلاclamd**. وضع `quarantine_minutes`
- * على صفر مع غياب الأداة يعني تنزيل كل ملف بلا فحص. لذلك
- * `unavailable` يبقي الملف محبوساً إلى أن يمرّ وقت الحجر، وهو
- * افتراض مغلق: الأسوأ ملف يُقرأ متأخراً، لا ملف يُقرأ فوراً.
+ * السلوك الفعلي مغلق تماماً (fail-closed): `DocumentFileService::signedUrl`
+ * لا يفتح إلا ملفاً نتيجته `clean`. فإن لم يكن clamd متاحاً تكون النتيجة
+ * `unavailable` ويبقى الملف مقفلاً **دائماً** — لا يُفرج عنه بانقضاء
+ * `quarantine_minutes` (الحجر مهلة إضافية فوق الفحص لا بديل عنه).
+ * لذلك يلزم clamd في الإنتاج (SF_CLAMAV_HOST) — راجع docs/DEPLOYMENT.md.
+ * (Repair Phase 0 / DB-12: صُحّح هذا التعليق؛ كان يقول إن الملف يُفرج
+ * عنه بعد الحجر، وهذا غير صحيح.)
  */
 class ClamAvDocumentScanner implements DocumentScanner
 {
@@ -48,7 +51,11 @@ class ClamAvDocumentScanner implements DocumentScanner
             return DocumentScanResult::unavailable('clamd غير مربوط.');
         }
 
-        $verdict = $client->scanFile($path);
+        // Repair Phase 0 (DB-12): clamd receives the file bytes over INSTREAM,
+        // so the client must open the absolute path on this server. Passing the
+        // disk-relative path made every scan fail ("cannot stat file") and kept
+        // every document locked even with clamd running.
+        $verdict = $client->scanFile($absolute);
 
         return match ($verdict) {
             'FOUND' => DocumentScanResult::infected('clamav', $verdict),

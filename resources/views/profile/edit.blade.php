@@ -1,8 +1,12 @@
-<x-app-layout>
+<x-app-layout
+    :title="__('messages.shell.profile')"
+    :crumbs="[
+        ['label' => __('messages.breadcrumb.dashboard'), 'url' => route('dashboard')],
+        ['label' => __('messages.shell.profile')],
+    ]"
+>
     <x-slot name="header">
-        <h2 class="font-semibold text-xl text-gray-800 leading-tight">
-            {{ __('Profile') }}
-        </h2>
+        <x-page-header :title="__('messages.shell.profile')" />
     </x-slot>
 
     <div class="py-12">

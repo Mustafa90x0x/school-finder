@@ -96,7 +96,7 @@ class SettingController extends ApiController
                     'hint' => __('messages.settings.hints.' . $group),
                     'fields' => collect($this->settings->fieldsOf($group))->map(fn (array $field) => [
                         'key' => $field['key'],
-                        'label' => __('messages.settings.fields.' . $group . '.' . $field['key']),
+                        'label' => SettingService::fieldLabel($group, $field['key']),
                         'type' => $field['type'],
                         // الحقول غير الاختيارية بلا مفتاح options أصلاً في
                         // المخطط، و $field['options'] يرمي Undefined array

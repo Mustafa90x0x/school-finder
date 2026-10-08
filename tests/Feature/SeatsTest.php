@@ -200,7 +200,7 @@ class SeatsTest extends TestCase
         $application = $this->makeApplication($lead, 'decision', 'accept');
 
         $this->actingAs($this->superAdmin())
-            ->post(route('seats.register', $application))
+            ->post(route('applications.register', $application))
             ->assertRedirect()
             ->assertSessionHas('sf_toast');
 
@@ -224,7 +224,7 @@ class SeatsTest extends TestCase
         $application = $this->makeApplication($lead, 'decision', 'waitlist');
 
         $this->actingAs($this->superAdmin())
-            ->post(route('seats.register', $application))
+            ->post(route('applications.register', $application))
             ->assertRedirect()
             ->assertSessionHasErrors('registration');
 
@@ -242,7 +242,7 @@ class SeatsTest extends TestCase
         $this->assertSame(-1, SeatService::availableFor($capacity));
 
         $this->actingAs($this->superAdmin())
-            ->post(route('seats.register', $application))
+            ->post(route('applications.register', $application))
             ->assertRedirect()
             ->assertSessionHasErrors('registration');
 
@@ -322,7 +322,7 @@ class SeatsTest extends TestCase
             ->assertStatus(403);
 
         $this->actingAs($otherUser)
-            ->post(route('seats.register', $application))
+            ->post(route('applications.register', $application))
             ->assertStatus(403);
 
         $this->actingAs($otherUser)

@@ -26,6 +26,13 @@ class VisitResource extends Resource
             'status_color' => $this->status_color ?? VisitService::statusColor($status),
             'is_terminal' => VisitService::statusIsTerminal($status),
 
+            // نوع الموعد وتأكيده وحالة العرض (تقويم M03): محجوزة · مؤكدة · تمت · لم يحضر · ملغاة.
+            'type' => $this->type ?: 'school_visit',
+            'type_label' => $this->type_label,
+            'confirmed_at' => $this->iso($this->confirmed_at),
+            'display_status' => $this->display_status,
+            'display_status_label' => $this->display_status_label,
+
             'scheduled_at' => $this->iso($this->scheduled_at),
             'duration_minutes' => $this->duration_minutes !== null ? (int) $this->duration_minutes : null,
             'location' => $this->location,
@@ -39,6 +46,16 @@ class VisitResource extends Resource
             'has_result' => $result !== null && $result !== 'pending',
 
             'cancel_reason' => $this->cancel_reason,
+
+            // M03 S02/S03 (إضافة فقط): رقم الموعد، إعادة الجدولة المؤرخة، الحضور والنتيجة، طرف الإلغاء.
+            'reference' => $this->reference,
+            'expected_attendees' => $this->expected_attendees !== null ? (int) $this->expected_attendees : null,
+            'previous_scheduled_at' => $this->iso($this->previous_scheduled_at),
+            'rescheduled_count' => (int) ($this->rescheduled_count ?? 0),
+            'outcome_notes' => $this->outcome_notes,
+            'outcome_recorded_at' => $this->iso($this->outcome_recorded_at),
+            'cancelled_at' => $this->iso($this->cancelled_at),
+            'cancelled_by_party' => $this->cancelled_by_party,
 
             'branch_id' => $this->branch_id !== null ? (int) $this->branch_id : null,
             'branch' => Refs::branch($this->whenLoaded('branch')),

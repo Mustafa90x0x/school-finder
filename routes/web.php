@@ -1,18 +1,29 @@
 <?php
 
 use App\Http\Controllers\ApplicationController;
+use App\Http\Controllers\CampaignController;
 use App\Http\Controllers\CommsController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\LeadActionController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\OrgController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SeatController;
+use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\SubscriptionController;
+use App\Http\Controllers\TeamController;
 use App\Http\Controllers\VisitController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', fn () => redirect()->route('dashboard'));
+// موقع EduHub العام (الصفحات العامة + نموذج العرض التوضيحي) — بلا auth.
+require __DIR__.'/public.php';
 
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::get('/dashboard', fn () => view('dashboard'))->name('dashboard');
+    // S-2: الرئيسية تحت m01.screen كنسختها في /api/v1 (api.module:M01). من لا يملكها
+    // يُوجَّه إلى أول موديول يملكه (",first")، وإلا صفحة نقص الصلاحية.
+    Route::get('/dashboard', [DashboardController::class, 'index'])
+        ->middleware('module:M01,first')->name('dashboard');
 });
 
 /*
@@ -27,6 +38,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/leads', [LeadController::class, 'store'])
         ->middleware('module:M02')->name('leads.store');
 
+    // قبل /leads/{opportunity} حتى لا يُقرأ «export» كمعرّف فرصة.
+    Route::get('/leads/export', [LeadController::class, 'export'])
+        ->middleware('module:M02')->name('leads.export');
+
+    Route::post('/leads/bulk', [LeadController::class, 'bulk'])
+        ->middleware('module:M02')->name('leads.bulk');
+
+    // بدء الطلب من تبويب «التقديم» في ملف العميل: سجل M04، فيشترط شاشة M04.
+    Route::post('/leads/{opportunity}/application', [LeadController::class, 'saveApplication'])
+        ->middleware('module:M04')->name('leads.application.save');
+
     Route::get('/leads/{opportunity}', [LeadController::class, 'show'])
         ->middleware('module:M02')->name('leads.show');
 
@@ -39,8 +61,43 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/leads/{opportunity}/inquiries', [LeadController::class, 'storeInquiry'])
         ->middleware('module:M02')->name('leads.inquiries.store');
 
+    /*
+     * M02 Phase 2 — إجراءات CRM والمهام ومعالجة الاستفسارات (LeadActionController).
+     * الشاشة (module:M02) على المسار، وm02.record + نطاق الفرع داخل المتحكم.
+     */
+    Route::patch('/leads/{opportunity}/stage', [LeadActionController::class, 'stage'])
+        ->middleware('module:M02')->name('leads.stage');
+    Route::post('/leads/{opportunity}/ready', [LeadActionController::class, 'ready'])
+        ->middleware('module:M02')->name('leads.ready');
+    Route::post('/leads/{opportunity}/close', [LeadActionController::class, 'close'])
+        ->middleware('module:M02')->name('leads.close');
+    Route::post('/leads/{opportunity}/reopen', [LeadActionController::class, 'reopen'])
+        ->middleware('module:M02')->name('leads.reopen');
+    Route::patch('/leads/{opportunity}/assignee', [LeadActionController::class, 'assign'])
+        ->middleware('module:M02')->name('leads.assign');
+    Route::post('/leads/{opportunity}/assign-me', [LeadActionController::class, 'assignMe'])
+        ->middleware('module:M02')->name('leads.assign_me');
+    Route::post('/leads/{opportunity}/notes', [LeadActionController::class, 'note'])
+        ->middleware('module:M02')->name('leads.notes.store');
+    Route::post('/leads/{opportunity}/application/start', [LeadActionController::class, 'startApplication'])
+        ->middleware('module:M04')->name('leads.application.start');
+    Route::post('/leads/{opportunity}/tasks', [LeadActionController::class, 'storeTask'])
+        ->middleware('module:M02')->name('leads.tasks.store');
+    Route::post('/leads/{opportunity}/tasks/{task}/{action}', [LeadActionController::class, 'taskAction'])
+        ->whereIn('action', ['start', 'complete', 'postpone', 'cancel'])
+        ->middleware('module:M02')->name('leads.tasks.action');
+    Route::post('/leads/{opportunity}/inquiries/{inquiry}/{action}', [LeadActionController::class, 'inquiryAction'])
+        ->whereIn('action', ['assign-me', 'assign', 'start', 'reply', 'close', 'reopen'])
+        ->middleware('module:M02')->name('leads.inquiries.action');
+
     Route::get('/visits', [VisitController::class, 'index'])
         ->middleware('module:M03')->name('visits.index');
+
+    Route::get('/visits/export', [VisitController::class, 'export'])
+        ->middleware('module:M03')->name('visits.export');
+
+    Route::patch('/visits/{visit}/confirm', [VisitController::class, 'confirm'])
+        ->middleware('module:M03')->name('visits.confirm');
 
     Route::post('/visits', [VisitController::class, 'store'])
         ->middleware('module:M03')->name('visits.store');
@@ -53,6 +110,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('/applications', [ApplicationController::class, 'index'])
         ->middleware('module:M04')->name('applications.index');
+
+    // قبل /applications/{application} حتى لا يُقرأ «export» كمعرّف طلب.
+    Route::get('/applications/export', [ApplicationController::class, 'export'])
+        ->middleware('module:M04')->name('applications.export');
+
+    // «طلب جديد» من «كل الطلبات»: قبل /applications/{application} حتى لا يُقرأ «create» كمعرّف.
+    Route::get('/applications/create', [ApplicationController::class, 'create'])
+        ->middleware('module:M04')->name('applications.create');
+
+    Route::post('/applications/new', [ApplicationController::class, 'storeNew'])
+        ->middleware('module:M04')->name('applications.store_new');
 
     Route::post('/applications', [ApplicationController::class, 'store'])
         ->middleware('module:M04')->name('applications.store');
@@ -75,6 +143,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::patch('/applications/{application}/documents/{document}', [ApplicationController::class, 'setDocument'])
         ->middleware('module:M04')->name('applications.documents.update');
 
+    // التسجيل داخل M04 لا M05 (ملف التسليم ص 9): M05 يملك السعة والحجوزات والرسوم فقط.
+    Route::post('/applications/{application}/register', [SeatController::class, 'register'])
+        ->middleware('module:M04')->name('applications.register');
+
     Route::get('/seats', [SeatController::class, 'index'])
         ->middleware('module:M05')->name('seats.index');
 
@@ -87,11 +159,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/seats/fees', [SeatController::class, 'storeFee'])
         ->middleware('module:M05')->name('seats.fees.store');
 
-    Route::post('/seats/register/{application}', [SeatController::class, 'register'])
-        ->middleware('module:M05')->name('seats.register');
-
     Route::get('/communications', [CommsController::class, 'index'])
         ->middleware('module:M12')->name('communications.index');
+
+    Route::patch('/communications/channels/{channel}', [CommsController::class, 'updateChannel'])
+        ->middleware('module:M12')->name('communications.channels.update');
 
     Route::post('/communications/channels/{channel}', [CommsController::class, 'toggleChannel'])
         ->middleware('module:M12')->name('communications.channels.toggle');
@@ -153,110 +225,129 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/organization/publish', [OrgController::class, 'publish'])
         ->middleware('module:M06')->name('organization.publish');
 
+    Route::post('/organization/submit-review', [OrgController::class, 'submitReview'])
+        ->middleware('module:M06')->name('organization.submit-review');
+
+    Route::post('/organization/draft', [OrgController::class, 'saveDraft'])
+        ->middleware('module:M06')->name('organization.draft');
+
     Route::post('/organization/unpublish', [OrgController::class, 'unpublish'])
         ->middleware('module:M06')->name('organization.unpublish');
 
-    Route::get('/campaigns', [App\Http\Controllers\CampaignController::class, 'index'])
+    Route::get('/campaigns', [CampaignController::class, 'index'])
         ->middleware('module:M07')->name('campaigns.index');
 
-    Route::get('/campaigns/new/{step}', [App\Http\Controllers\CampaignController::class, 'create'])
+    Route::get('/campaigns/new/{step}', [CampaignController::class, 'create'])
         ->middleware('module:M07')->name('campaigns.create');
 
-    Route::post('/campaigns/new/{step}', [App\Http\Controllers\CampaignController::class, 'saveStep'])
+    Route::get('/campaigns/{campaign}/image', [CampaignController::class, 'image'])
+        ->middleware('module:M07')->name('campaigns.image');
+
+    Route::post('/campaigns/new/{step}', [CampaignController::class, 'saveStep'])
         ->middleware('module:M07')->name('campaigns.step.store');
 
-    Route::get('/campaigns/{campaign}', [App\Http\Controllers\CampaignController::class, 'show'])
+    Route::get('/campaigns/{campaign}', [CampaignController::class, 'show'])
         ->middleware('module:M07')->name('campaigns.show');
 
-    Route::patch('/campaigns/{campaign}/settings', [App\Http\Controllers\CampaignController::class, 'updateSettings'])
+    Route::patch('/campaigns/{campaign}/settings', [CampaignController::class, 'updateSettings'])
         ->middleware('module:M07')->name('campaigns.settings.update');
 
-    Route::post('/campaigns/{campaign}/status/{action}', [App\Http\Controllers\CampaignController::class, 'status'])
+    Route::post('/campaigns/{campaign}/status/{action}', [CampaignController::class, 'status'])
         ->middleware('module:M07')->name('campaigns.status');
 
-    Route::delete('/campaigns/{campaign}', [App\Http\Controllers\CampaignController::class, 'destroy'])
+    Route::delete('/campaigns/{campaign}', [CampaignController::class, 'destroy'])
         ->middleware('module:M07')->name('campaigns.destroy');
 
-    Route::post('/campaigns/{campaign}/attribute', [App\Http\Controllers\CampaignController::class, 'attribute'])
+    Route::post('/campaigns/{campaign}/attribute', [CampaignController::class, 'attribute'])
         ->middleware('module:M07')->name('campaigns.attribute');
 
-    Route::post('/campaigns/{campaign}/unattribute', [App\Http\Controllers\CampaignController::class, 'unattribute'])
+    Route::post('/campaigns/{campaign}/unattribute', [CampaignController::class, 'unattribute'])
         ->middleware('module:M07')->name('campaigns.unattribute');
 
-    Route::get('/reports', [App\Http\Controllers\ReportController::class, 'index'])
+    Route::get('/reports', [ReportController::class, 'index'])
         ->middleware('module:M08')->name('reports.index');
 
-    Route::get('/team', [App\Http\Controllers\TeamController::class, 'index'])
+    Route::get('/team', [TeamController::class, 'index'])
         ->middleware('module:M09')->name('team.index');
 
-    Route::post('/team/members', [App\Http\Controllers\TeamController::class, 'storeMember'])
+    Route::post('/team/members', [TeamController::class, 'storeMember'])
         ->middleware('module:M09')->name('team.members.store');
 
-    Route::patch('/team/members/{member}', [App\Http\Controllers\TeamController::class, 'updateMember'])
+    Route::patch('/team/members/{member}', [TeamController::class, 'updateMember'])
         ->middleware('module:M09')->name('team.members.update');
 
-    Route::post('/team/members/{member}/toggle', [App\Http\Controllers\TeamController::class, 'toggleMember'])
+    Route::post('/team/members/{member}/toggle', [TeamController::class, 'toggleMember'])
         ->middleware('module:M09')->name('team.members.toggle');
 
-    Route::post('/team/members/{member}/password', [App\Http\Controllers\TeamController::class, 'resetMemberPassword'])
+    Route::post('/team/members/{member}/password', [TeamController::class, 'resetMemberPassword'])
         ->middleware('module:M09')->name('team.members.password');
 
-    Route::post('/team/roles', [App\Http\Controllers\TeamController::class, 'storeRole'])
+    Route::post('/team/roles', [TeamController::class, 'storeRole'])
         ->middleware('module:M09')->name('team.roles.store');
 
-    Route::patch('/team/roles/{role}', [App\Http\Controllers\TeamController::class, 'updateRole'])
+    Route::patch('/team/roles/{role}', [TeamController::class, 'updateRole'])
         ->middleware('module:M09')->name('team.roles.update');
 
-    Route::post('/team/roles/{role}/permissions', [App\Http\Controllers\TeamController::class, 'syncRolePermissions'])
+    Route::post('/team/roles/{role}/permissions', [TeamController::class, 'syncRolePermissions'])
         ->middleware('module:M09')->name('team.roles.permissions');
 
-    Route::delete('/team/roles/{role}', [App\Http\Controllers\TeamController::class, 'destroyRole'])
+    Route::delete('/team/roles/{role}', [TeamController::class, 'destroyRole'])
         ->middleware('module:M09')->name('team.roles.destroy');
 
-    Route::post('/team/scopes', [App\Http\Controllers\TeamController::class, 'storeScope'])
+    Route::post('/team/scopes', [TeamController::class, 'storeScope'])
         ->middleware('module:M09')->name('team.scopes.store');
 
-    Route::patch('/team/scopes/{assignment}', [App\Http\Controllers\TeamController::class, 'updateScope'])
+    Route::patch('/team/scopes/{assignment}', [TeamController::class, 'updateScope'])
         ->middleware('module:M09')->name('team.scopes.update');
 
-    Route::delete('/team/scopes/{assignment}', [App\Http\Controllers\TeamController::class, 'destroyScope'])
+    Route::delete('/team/scopes/{assignment}', [TeamController::class, 'destroyScope'])
         ->middleware('module:M09')->name('team.scopes.destroy');
 
-    Route::get('/subscription', [App\Http\Controllers\SubscriptionController::class, 'index'])
+    Route::get('/subscription', [SubscriptionController::class, 'index'])
         ->middleware('module:M10')->name('subscription.index');
 
-    Route::post('/subscription/plans', [App\Http\Controllers\SubscriptionController::class, 'storePlan'])
+    Route::post('/subscription/plans', [SubscriptionController::class, 'storePlan'])
         ->middleware('module:M10')->name('subscription.plans.store');
 
-    Route::patch('/subscription/plans/{plan}', [App\Http\Controllers\SubscriptionController::class, 'updatePlan'])
+    Route::patch('/subscription/plans/{plan}', [SubscriptionController::class, 'updatePlan'])
         ->middleware('module:M10')->name('subscription.plans.update');
 
-    Route::delete('/subscription/plans/{plan}', [App\Http\Controllers\SubscriptionController::class, 'destroyPlan'])
+    Route::delete('/subscription/plans/{plan}', [SubscriptionController::class, 'destroyPlan'])
         ->middleware('module:M10')->name('subscription.plans.destroy');
 
-    Route::post('/subscription/change', [App\Http\Controllers\SubscriptionController::class, 'subscribe'])
+    Route::post('/subscription/change', [SubscriptionController::class, 'subscribe'])
         ->middleware('module:M10')->name('subscription.change');
 
-    Route::post('/subscription/invoices/{invoice}/pay', [App\Http\Controllers\SubscriptionController::class, 'markInvoicePaid'])
+    Route::post('/subscription/invoices/{invoice}/pay', [SubscriptionController::class, 'markInvoicePaid'])
         ->middleware('module:M10')->name('subscription.invoices.pay');
 
-    Route::post('/subscription/methods', [App\Http\Controllers\SubscriptionController::class, 'storeMethod'])
+    Route::post('/subscription/methods', [SubscriptionController::class, 'storeMethod'])
         ->middleware('module:M10')->name('subscription.methods.store');
 
-    Route::post('/subscription/methods/{method}/default', [App\Http\Controllers\SubscriptionController::class, 'defaultMethod'])
+    Route::post('/subscription/methods/{method}/default', [SubscriptionController::class, 'defaultMethod'])
         ->middleware('module:M10')->name('subscription.methods.default');
 
-    Route::delete('/subscription/methods/{method}', [App\Http\Controllers\SubscriptionController::class, 'destroyMethod'])
+    Route::delete('/subscription/methods/{method}', [SubscriptionController::class, 'destroyMethod'])
         ->middleware('module:M10')->name('subscription.methods.destroy');
 
-    Route::get('/settings', [App\Http\Controllers\SettingsController::class, 'index'])
+    Route::get('/settings', [SettingsController::class, 'index'])
         ->middleware('module:M11')->name('settings.index');
 
-    Route::patch('/settings/{group}', [App\Http\Controllers\SettingsController::class, 'update'])
+    Route::patch('/settings/{group}', [SettingsController::class, 'update'])
         ->middleware('module:M11')->name('settings.update');
 
-    Route::post('/settings/readiness/{step}', [App\Http\Controllers\SettingsController::class, 'readiness'])
+    Route::post('/settings/readiness/{step}', [SettingsController::class, 'readiness'])
         ->middleware('module:M11')->name('settings.readiness');
+});
+
+/*
+ * مطابقة لوحة التصميم (2026-10-07): مسارات كل موديول الجديدة في ملفه تحت routes/modules/web/.
+ * تُحمَّل بعد المسارات أعلاه، فلا تكرر مساراً ثابتاً تحت بادئة لها معامل عام (مثل /leads/{opportunity}).
+ */
+Route::middleware(['auth', 'verified'])->group(function () {
+    foreach (glob(__DIR__.'/modules/web/*.php') ?: [] as $moduleRoutes) {
+        require $moduleRoutes;
+    }
 });
 
 Route::middleware('auth')->group(function () {

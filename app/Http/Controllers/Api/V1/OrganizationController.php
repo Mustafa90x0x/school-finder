@@ -22,6 +22,7 @@ use App\Models\OrganizationPublishLog;
 use App\Models\OrganizationReview;
 use App\Services\OrgService;
 use App\Services\PermissionScopeService;
+use App\Services\SubscriptionLimitWarning;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -56,8 +57,10 @@ class OrganizationController extends ApiController
         'media', 'publish', 'reviews', 'followers', 'publishlog',
     ];
 
-    public function __construct(private readonly OrgService $org)
-    {
+    public function __construct(
+        private readonly OrgService $org,
+        private readonly SubscriptionLimitWarning $limits,
+    ) {
     }
 
     /**
@@ -180,6 +183,7 @@ class OrganizationController extends ApiController
         return ApiEnvelope::created(
             BranchResource::make($branch),
             route('api.v1.organization.branches.show', ['id' => $branch->id]),
+            $this->limits->metaFor($request->user(), 'branches'),
         );
     }
 
@@ -214,9 +218,19 @@ class OrganizationController extends ApiController
             'description' => ['nullable', 'string', 'max:2000'],
             'is_active' => ['nullable', 'boolean'],
             'sort' => ['nullable', 'integer'],
+            // M06 S04 (لوحة التصميم): حقول اختيارية جديدة.
+            'curriculum' => ['nullable', 'string', 'max:120'],
+            'languages' => ['nullable', 'string', 'max:120'],
+            'admission_status' => ['nullable', Rule::in(array_keys(config('m06.admission_statuses')))],
+            'grades' => ['nullable', 'array', 'max:30'],
+            'grades.*' => ['string', 'max:60'],
+            'branch_ids' => ['nullable', 'array'],
+            'branch_ids.*' => ['integer'],
+            'description_en' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $program = $this->org->createProgram($request->user(), $data);
+        $data['admission_status'] = $data['admission_status'] ?? 'open';
+        $program = app(\App\Services\OrgProfileService::class)->saveProgram($request->user(), null, $data);
 
         return ApiEnvelope::created(
             OrganizationProgramResource::make($program),
@@ -257,9 +271,15 @@ class OrganizationController extends ApiController
             //بقائمة المرجع لا بـ string.
             'status' => ['required', Rule::in(array_keys(OrgService::facilityStatuses()))],
             'notes' => ['nullable', 'string', 'max:1000'],
+            // M06 S05 (لوحة التصميم): حقول اختيارية جديدة.
+            'kind' => ['nullable', Rule::in(config('m06.facility_kinds'))],
+            'branch_ids' => ['nullable', 'array'],
+            'branch_ids.*' => ['integer'],
+            'status_note' => ['nullable', 'string', 'max:80'],
         ]);
 
-        $facility = $this->org->createFacility($request->user(), $data);
+        $data['kind'] = $data['kind'] ?? 'facility';
+        $facility = app(\App\Services\OrgProfileService::class)->saveFacility($request->user(), null, $data);
 
         return ApiEnvelope::created(
             OrganizationFacilityResource::make($facility),
@@ -430,6 +450,29 @@ class OrganizationController extends ApiController
         return ApiEnvelope::item(OrganizationResource::make($organization), [
             'action' => 'published',
             'rev' => (int) $organization->published_rev,
+        ]);
+    }
+
+    /**
+     * POST /organization/submit-review
+     *
+     * إرسال المسودة للمراجعة قبل الاعتماد والنشر (تصميم M06 S10).
+     * يرفض بـ 409 إن نقصت متطلبات النشر، أو إن كان الملف منشوراً بلا تغييرات معلّقة.
+     * الاعتماد نفسه هو POST /organization/publish.
+     */
+    public function submitReview(Request $request): JsonResponse
+    {
+        $this->assertLevel($request, 'M06');
+
+        $data = $request->validate(['note' => ['nullable', 'string', 'max:1000']]);
+        $organization = \App\Models\Organization::findOrFail($this->organizationId($request));
+        $changes = app(\App\Services\OrgDraftService::class)->changes($organization)->count();
+
+        $organization = $this->org->submitForReview($request->user(), $data['note'] ?? null, $changes);
+
+        return ApiEnvelope::item(OrganizationResource::make($organization), [
+            'action' => 'review_requested',
+            'pending_changes' => $changes,
         ]);
     }
 

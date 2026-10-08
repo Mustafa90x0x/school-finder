@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Filters\SeatIndexRequest;
 use App\Models\AcademicYear;
 use App\Models\Application;
 use App\Models\AuditLog;
@@ -11,6 +12,7 @@ use App\Models\Fee;
 use App\Models\Opportunity;
 use App\Services\CurrencyService;
 use App\Services\PermissionScopeService;
+use App\Services\SeatScreenService;
 use App\Services\SeatService;
 use App\Services\SettingService;
 use Illuminate\Http\RedirectResponse;
@@ -56,85 +58,68 @@ class SeatController extends Controller
     /* القائمة (3 تبويبات: السعة / الرسوم / السجل) */
     /* ------------------------------------------------------------------ */
 
-    public function index(Request $request): View
+    public function index(SeatIndexRequest $request, SeatScreenService $screens): View
     {
         $user = $request->user();
         $orgId = $user->organization_id;
         $branchIds = $this->scopeBranches($request);
 
-        $tab = $request->query('tab', 'capacity');
-        $activeTab = in_array($tab, ['capacity', 'fees', 'ledger'], true) ? $tab : 'capacity';
-
-        $yearId = $request->query('year');
-        $branchId = $request->query('branch');
-
-        $branchScope = fn ($q) => $q->whereIn('branch_id', $branchIds);
+        // تبويبات الموديول الأربعة (لوحة التصميم ص 24–27): مصفوفة المقاعد · حجوزات المقاعد · دليل الرسوم · الخصومات والمنح.
+        // أسماء بديلة مقبولة: matrix → capacity، holds/ledger → reservations.
+        $tab = (string) $request->query('tab', 'capacity');
+        $tab = match ($tab) {
+            'matrix' => 'capacity',
+            'ledger', 'holds' => 'reservations',
+            default => $tab,
+        };
+        $activeTab = in_array($tab, ['capacity', 'reservations', 'fees', 'discounts'], true) ? $tab : 'capacity';
 
         $years = AcademicYear::where('organization_id', $orgId)->orderByDesc('sort')->get();
-        $branches = Branch::where('organization_id', $orgId)->orderBy('sort')->get();
+        $branches = Branch::where('organization_id', $orgId)->whereIn('id', $branchIds)->orderBy('sort')->get();
 
-        $capacities = Capacity::query()
-            ->where('organization_id', $orgId)
-            ->where(fn ($q) => $branchScope($q))
-            ->when($yearId && $years->contains('id', (int) $yearId), fn ($q) => $q->where('academic_year_id', $yearId))
-            ->when($branchId && $branches->contains('id', (int) $branchId), fn ($q) => $q->where('branch_id', $branchId))
-            ->with(['branch', 'academicYear'])
-            ->orderBy('academic_year_id')
-            ->orderBy('branch_id')
-            ->orderBy('grade')
-            ->get()
-            ->map(fn (Capacity $c) => [
-                'capacity' => $c,
-                'registered' => SeatService::registeredFor($c),
-                'holds' => SeatService::activeHoldsFor($c),
-                'committed' => SeatService::committedFor($c),
-                'available' => SeatService::availableFor($c),
-            ]);
+        // العام: ?year= إن وُجد، وإلا عام الرأس (العام الحالي) — المرشح نفسه في مُبدّل العام.
+        $yearId = $request->query('year') ? (int) $request->query('year') : \App\Support\PanelContext::selectedYear()?->id;
+        $branchId = $request->query('branch') ? (int) $request->query('branch') : null;
+        $stage = $request->query('stage') ?: null;
 
-        $totals = [
-            'approved' => $capacities->sum(fn ($r) => $r['capacity']->approved),
-            'registered' => $capacities->sum(fn ($r) => $r['registered']),
-            'holds' => $capacities->sum(fn ($r) => $r['holds']),
-            'available' => $capacities->sum(fn ($r) => $r['available']),
-        ];
+        $filters = ['year' => $yearId, 'branch' => $branchId, 'stage' => $stage];
 
-        $fees = Fee::query()
-            ->where('organization_id', $orgId)
-            ->when($yearId && $years->contains('id', (int) $yearId), fn ($q) => $q->where('academic_year_id', $yearId))
-            ->when($branchId && $branches->contains('id', (int) $branchId), fn ($q) => $q->where('branch_id', $branchId))
-            ->with(['branch', 'academicYear'])
-            ->orderByDesc('active')
-            ->orderBy('grade')
-            ->orderBy('amount')
-            ->get();
+        $data = match ($activeTab) {
+            'reservations' => ['holds' => $screens->holds($user, $filters + [
+                'view' => in_array($request->query('view'), SeatScreenService::HOLD_VIEWS, true) ? $request->query('view') : 'all',
+            ])],
+            'fees' => ['fees' => $screens->fees($user, $filters + [
+                'version' => $request->query('fee_version') ? (int) $request->query('fee_version') : null,
+                'history' => $request->boolean('history'),
+            ])],
+            'discounts' => ['discounts' => $screens->discounts($user, $filters + [
+                'status' => in_array($request->query('status'), SeatScreenService::DISCOUNT_STATUSES, true) ? $request->query('status') : 'all',
+            ])],
+            default => ['matrix' => $screens->matrix($user, $filters)],
+        };
 
-        $ledger = AuditLog::query()
-            ->where('organization_id', $orgId)
-            ->where('module', 'M05')
-            ->with('user')
-            ->orderByDesc('id')
-            ->limit(50)
-            ->get();
+        $orgCurrency = (new SettingService)->get($user->organization, 'currency');
 
-        $orgCurrency = (new SettingService)->get($request->user()->organization, 'currency');
-
-        return view('seats.index', [
+        return view('seats.index', $data + [
             'tab' => $activeTab,
-            'capacities' => $capacities,
-            'totals' => $totals,
-            'fees' => $fees,
-            'ledger' => $ledger,
             'years' => $years,
             'branches' => $branches,
             'filterYear' => $yearId,
             'filterBranch' => $branchId,
-            'hasFilters' => (bool) $yearId || (bool) $branchId,
+            'filterStage' => $stage,
+            'selectedYear' => $years->firstWhere('id', $yearId),
+            'selectedBranch' => $branches->firstWhere('id', $branchId),
+            'hasFilters' => (bool) $request->query('year') || (bool) $branchId || (bool) $stage,
             'currencySymbol' => CurrencyService::symbol($orgCurrency),
             'feeKinds' => SeatService::feeKinds(),
-            'grades' => array_values(array_unique(
-                Opportunity::where('organization_id', $orgId)
-                    ->whereNotNull('grade')->pluck('grade')->all()
-            )),
+            'stages' => config('schoolfinder.seats.stages', []),
+            'grades' => array_values(array_unique(array_merge(
+                Capacity::where('organization_id', $orgId)->whereIn('branch_id', $branchIds)->pluck('grade')->all(),
+                Opportunity::where('organization_id', $orgId)->whereIn('branch_id', $branchIds)->whereNotNull('grade')->pluck('grade')->all(),
+            ))),
+            'canRecord' => PermissionScopeService::can($user, 'M05', 'record'),
+            'canFinance' => PermissionScopeService::canKey($user, 'm05.finance.manage'),
+            'canExport' => PermissionScopeService::can($user, 'M05', 'export'),
         ]);
     }
 
@@ -151,6 +136,8 @@ class SeatController extends Controller
             'academic_year_id' => ['required', 'integer'],
             'grade' => ['required', 'string', 'max:80'],
             'approved' => ['required', 'integer', 'min:0'],
+            'stage' => ['nullable', Rule::in(config('schoolfinder.seats.stages', []))],
+            'continuing' => ['nullable', 'integer', 'min:0'],
         ]);
 
         if ($validator->fails()
@@ -168,6 +155,8 @@ class SeatController extends Controller
             [
                 'organization_id' => $user->organization_id,
                 'approved' => $request->input('approved'),
+                'stage' => $request->input('stage') ?: null,
+                'continuing' => (int) $request->input('continuing', 0),
             ]
         );
 
@@ -180,6 +169,8 @@ class SeatController extends Controller
         $validator = Validator::make($request->all(), [
             'approved' => ['required', 'integer', 'min:0'],
             'exception_note' => ['nullable', 'string', 'max:500'],
+            'stage' => ['nullable', Rule::in(config('schoolfinder.seats.stages', []))],
+            'continuing' => ['nullable', 'integer', 'min:0'],
         ]);
 
         if ($capacity->organization_id !== $user->organization_id || ! $this->canAccessRecord($request, $capacity->branch_id)) {
@@ -190,7 +181,18 @@ class SeatController extends Controller
             return back()->withErrors([...$validator->errors()->toArray(), 'capacity_form' => collect($validator->errors()->all())->implode(' • ')])->withInput();
         }
 
-        $this->seats->updateCapacity($user, $capacity, (int) $validator->validated()['approved'], $validator->validated()['exception_note'] ?? null);
+        // المرحلة والقائمون (لوحة التصميم S01) أولاً: القائمون يدخلون في الحدّ الأدنى للسعة.
+        $profile = array_intersect_key($validator->validated(), array_flip(['stage', 'continuing']));
+        if ($request->has('stage')) {
+            $profile['stage'] = $profile['stage'] ?? null;
+        }
+        \Illuminate\Support\Facades\DB::transaction(function () use ($user, $capacity, $profile, $validator) {
+            if ($profile !== []) {
+                $capacity = $this->seats->updateCapacityProfile($user, $capacity, $profile);
+            }
+
+            $this->seats->updateCapacity($user, $capacity, (int) $validator->validated()['approved'], $validator->validated()['exception_note'] ?? null);
+        });
 
         return back()->with('sf_toast', ['type' => 'success', 'message' => __('messages.seats.capacity_updated')]);
     }

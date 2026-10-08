@@ -9,6 +9,7 @@ use App\Models\Branch;
 use App\Models\Capacity;
 use App\Models\Inquiry;
 use App\Models\Opportunity;
+use App\Models\User;
 use App\Models\Visit;
 use App\Support\ReportFilter;
 use Illuminate\Database\Eloquent\Builder;
@@ -413,6 +414,68 @@ class ReportService
     }
 
     /* ------------------------------------------------------------------ */
+    /* فريق القبول (M08 — لوحة الويب) */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * أداء فريق القبول: وحدة القياس هي الفرصة من أولها إلى آخرها (قاعدة مسار التحويل)،
+     * مقسومة على المسؤول المسند. الزيارات المكتملة عمود مستقل ولا تُدخَل في نسبة التحويل.
+     * غير المسندين صف ظاهر، لا يُوزعون على الأعضاء.
+     */
+    public function team(ReportFilter $filter): array
+    {
+        $byAssignee = $this->leadsQuery($filter)
+            ->selectRaw(
+                'assigned_to, COUNT(*) as leads,'
+                .' SUM(CASE WHEN status IN (\'applied\', \'decision\', \'enrolled\') THEN 1 ELSE 0 END) as applied,'
+                .' SUM(CASE WHEN status = \'enrolled\' THEN 1 ELSE 0 END) as enrolled'
+            )
+            ->groupBy('assigned_to')
+            ->get()
+            ->keyBy(fn ($row) => (string) ($row->assigned_to ?? ''));
+
+        $visits = $this->visitsQuery($filter)
+            ->where('status', 'completed')
+            ->selectRaw('responsible_id, COUNT(*) as total')
+            ->groupBy('responsible_id')
+            ->pluck('total', 'responsible_id');
+
+        $userIds = $byAssignee->keys()->filter()->map(fn ($id) => (int) $id)
+            ->merge($visits->keys()->filter()->map(fn ($id) => (int) $id))
+            ->unique()
+            ->values();
+
+        $users = User::where('organization_id', $filter->organizationId)
+            ->whereIn('id', $userIds)
+            ->orderBy('name')
+            ->get(['id', 'name']);
+
+        $row = function (?object $tally, int $visitsDone): array {
+            $leads = (int) ($tally->leads ?? 0);
+            $applied = (int) ($tally->applied ?? 0);
+
+            return [
+                'leads' => $leads,
+                'applied' => $applied,
+                'enrolled' => (int) ($tally->enrolled ?? 0),
+                'visits_completed' => $visitsDone,
+                'conversion' => $leads === 0 ? null : (int) round(($applied / $leads) * 100),
+            ];
+        };
+
+        $rows = $users->map(fn (User $user) => ['name' => $user->name] + $row(
+            $byAssignee->get((string) $user->id),
+            (int) ($visits[$user->id] ?? 0),
+        ))->values()->all();
+
+        return [
+            'rows' => $rows,
+            'unassigned' => $row($byAssignee->get(''), 0),
+            'total' => (int) $byAssignee->sum('leads'),
+        ];
+    }
+
+    /* ------------------------------------------------------------------ */
     /* الحملات والإسناد */
     /* ------------------------------------------------------------------ */
 
@@ -450,6 +513,7 @@ class ReportService
             $enrolled = (int) ($tally->enrolled ?? 0);
 
             return [
+                'id' => $campaign->id,
                 'name' => $campaign->name,
                 'status' => $campaign->status,
                 'status_label' => CampaignService::statusLabel($campaign->status),
@@ -470,6 +534,126 @@ class ReportService
             'total' => $campaigns->count(),
             'unattributed' => $unattributed,
             'unattributed_label' => CampaignService::unattributedLabel(),
+        ];
+    }
+
+    /**
+     * نتائج الحملات داخل M02 (PDF ص 7): من جاء من كل حملة وأين وصل — شاشة تشغيل لا تحليل.
+     *
+     * وحدات العد كما في المرجع: العملاء = فرص فريدة منسوبة (campaign_id)؛ الزيارات محجوزة ≠ تمت؛
+     * الطلبات مسودة ≠ مرسلة؛ النتائج مقبول ≠ مسجل. الإسناد هو الحقل القائم وحده — النموذج والنافذة
+     * [ ] معلّقان ولا يُخترعان هنا. المسودة لا تظهر لأنها لم تُعرض. كل عدّاد مجمّع باستعلام واحد
+     * لكل جدول (لا N+1)، ومقيَّد بنطاق الفروع عبر فرصة السجل.
+     *
+     * @return array<string, mixed>
+     */
+    public function campaignResults(ReportFilter $filter): array
+    {
+        $campaigns = AdsCampaign::where('organization_id', $filter->organizationId)
+            ->where('status', '!=', 'draft')
+            ->orderByDesc('id')
+            ->get();
+
+        $ids = $campaigns->pluck('id')->all();
+        $leads = fn () => $this->leadsQuery($filter)->whereIn('opportunities.campaign_id', $ids ?: [0]);
+
+        $leadTally = $leads()
+            ->selectRaw('campaign_id, COUNT(*) as leads')
+            ->selectRaw("SUM(CASE WHEN crm_stage IN ('qualified', 'visit_booked', 'ready', 'converted') THEN 1 ELSE 0 END) as qualified")
+            ->groupBy('campaign_id')
+            ->get()->keyBy('campaign_id');
+
+        $visitTally = Visit::query()
+            ->join('opportunities', 'opportunities.id', '=', 'visits.opportunity_id')
+            ->whereIn('opportunities.id', $leads()->select('opportunities.id'))
+            ->selectRaw('opportunities.campaign_id as campaign_id')
+            ->selectRaw("SUM(CASE WHEN visits.status != 'cancelled' THEN 1 ELSE 0 END) as booked")
+            ->selectRaw("SUM(CASE WHEN visits.status = 'completed' AND visits.result = 'attended' THEN 1 ELSE 0 END) as done")
+            ->groupBy('opportunities.campaign_id')
+            ->get()->keyBy('campaign_id');
+
+        $applicationTally = Application::query()
+            ->join('opportunities', 'opportunities.id', '=', 'applications.opportunity_id')
+            ->whereIn('opportunities.id', $leads()->select('opportunities.id'))
+            ->selectRaw('opportunities.campaign_id as campaign_id')
+            ->selectRaw("SUM(CASE WHEN applications.status = 'draft' THEN 1 ELSE 0 END) as drafts")
+            ->selectRaw("SUM(CASE WHEN applications.status != 'draft' THEN 1 ELSE 0 END) as submitted")
+            ->selectRaw("SUM(CASE WHEN applications.decision_type = 'accept' THEN 1 ELSE 0 END) as accepted")
+            ->selectRaw("SUM(CASE WHEN applications.status = 'enrolled' THEN 1 ELSE 0 END) as enrolled")
+            ->groupBy('opportunities.campaign_id')
+            ->get()->keyBy('campaign_id');
+
+        $overdueTally = \App\Models\OpportunityTask::query()
+            ->join('opportunities', 'opportunities.id', '=', 'opportunity_tasks.opportunity_id')
+            ->whereIn('opportunities.id', $leads()->select('opportunities.id'))
+            ->whereIn('opportunity_tasks.status', TaskService::activeStatuses())
+            ->where('opportunity_tasks.due_at', '<', now())
+            ->selectRaw('opportunities.campaign_id as campaign_id, COUNT(*) as overdue')
+            ->groupBy('opportunities.campaign_id')
+            ->get()->keyBy('campaign_id');
+
+        $int = fn ($row, string $key) => (int) ($row->{$key} ?? 0);
+
+        $rows = $campaigns->map(function (AdsCampaign $c) use ($leadTally, $visitTally, $applicationTally, $overdueTally, $int) {
+            $l = $leadTally->get($c->id);
+            $v = $visitTally->get($c->id);
+            $a = $applicationTally->get($c->id);
+            $leads = $int($l, 'leads');
+            $enrolled = $int($a, 'enrolled');
+
+            return [
+                'id' => $c->id,
+                'name' => $c->name,
+                'status' => $c->status,
+                'status_label' => CampaignService::statusLabel($c->status),
+                'status_color' => $c->status_color,
+                'package' => $c->package,
+                'outcome' => $c->outcome,
+                'leads' => $leads,
+                'qualified' => $int($l, 'qualified'),
+                'visits_booked' => $int($v, 'booked'),
+                'visits_done' => $int($v, 'done'),
+                'drafts' => $int($a, 'drafts'),
+                'submitted' => $int($a, 'submitted'),
+                'accepted' => $int($a, 'accepted'),
+                'enrolled' => $enrolled,
+                // معدل التسجيل = مسجل ÷ فرص؛ بلا فرص لا معدل (لا 0٪ مخترع).
+                'enrollment_rate' => $leads === 0 ? null : (int) round(($enrolled / $leads) * 100),
+                'overdue' => $int($overdueTally->get($c->id), 'overdue'),
+            ];
+        })->values();
+
+        $sum = fn (string $key) => (int) $rows->sum($key);
+
+        return [
+            'rows' => $rows->all(),
+            'totals' => [
+                'campaigns' => $rows->count(),
+                'leads' => $sum('leads'),
+                'qualified' => $sum('qualified'),
+                'visits_booked' => $sum('visits_booked'),
+                'visits_done' => $sum('visits_done'),
+                'drafts' => $sum('drafts'),
+                'submitted' => $sum('submitted'),
+                'accepted' => $sum('accepted'),
+                'enrolled' => $sum('enrolled'),
+                'overdue' => $sum('overdue'),
+            ],
+            'quality' => [
+                'unassigned_campaign_leads' => $leads()->whereNull('opportunities.assigned_to')->count(),
+                'overdue' => $sum('overdue'),
+                'open_tasks' => \App\Models\OpportunityTask::query()
+                    ->whereIn('opportunity_id', $this->leadsQuery($filter)->select('opportunities.id'))
+                    ->whereIn('status', TaskService::activeStatuses())->count(),
+            ],
+            'unattributed' => $this->leadsQuery($filter)->whereNull('campaign_id')->count(),
+            'unattributed_label' => CampaignService::unattributedLabel(),
+            'attribution' => [
+                'model_codified' => (bool) config('schoolfinder.attribution.model_codified', false),
+                'window_days' => config('schoolfinder.attribution.window_days'),
+                'definition_version' => config('schoolfinder.attribution.definition_version'),
+            ],
+            'computed_at' => now(),
         ];
     }
 

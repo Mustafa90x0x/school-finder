@@ -10,6 +10,25 @@ return [
 
     'errors' => [
 
+        /* M02 — Phase 2 */
+        'invalid_stage_transition' => 'لا يمكن نقل الفرصة إلى هذه المرحلة من مرحلتها الحالية.',
+        'opportunity_closed' => 'الفرصة مغلقة؛ أعد فتحها أولاً.',
+        'opportunity_not_closed' => 'الفرصة ليست مغلقة.',
+        'close_reason_required' => 'إغلاق الفرصة يتطلب سبباً مكتوباً.',
+        'opportunity_has_open_tasks' => 'على الفرصة مهام مفتوحة؛ أنجزها أو ألغها أولاً.',
+        'ready_requires_academic_year' => '«جاهز للتقديم» يتطلب تحديد العام الدراسي.',
+        'ready_requirements_missing' => '«جاهز للتقديم» يتطلب استكمال البيانات الناقصة.',
+        'application_requires_ready' => 'بدء الطلب من الفرصة يبدأ من مرحلة «جاهز للتقديم».',
+        'already_assigned' => 'السجل مُسند بالفعل لعضو آخر.',
+        'opportunity_unassigned' => 'لا تُنشأ مهمة على فرصة غير مُسندة.',
+        'inquiry_assignment_required' => 'أسند الاستفسار أولاً؛ الرد يُسجَّل باسم من كتبه.',
+        'inquiry_reply_required' => 'لا يُغلق استفسار بلا رد مسجَّل وصل.',
+        'invalid_inquiry_transition' => 'لا يسمح وضع الاستفسار الحالي بهذا الإجراء.',
+        'task_result_required' => 'إتمام المهمة يتطلب نتيجة مكتوبة.',
+        'task_postpone_reason_required' => 'تأجيل المهمة يتطلب سبباً.',
+        'task_cancel_reason_required' => 'إلغاء المهمة يتطلب سبباً.',
+        'invalid_task_transition' => 'لا يسمح وضع المهمة الحالي بهذا الإجراء.',
+
         /* عام */
         'validation_failed' => 'البيانات المُرسلة غير صالحة.',
         'business_conflict' => 'الطلب يتعارض مع الحالة الحالية للبيانات.',
@@ -64,6 +83,8 @@ return [
         'plan_protected' => 'هذه خطة نظام ولا يمكن تعديلها ولا حذفها.',
         'plan_inactive' => 'هذه الخطة لم تعد متاحة.',
         'plan_key_exists' => 'يوجد خطة بهذا المفتاح بالفعل.',
+        'no_active_subscription' => 'لا يوجد اشتراك حي لإلغائه.',
+        'approval_not_present' => 'القالب غير معتمد، فلا اعتماد يُسحب.',
 
         /* أخطاء الحقول */
         'required' => 'هذا الحقل مطلوب.',

@@ -14,7 +14,9 @@ class Capacity extends Model
         'branch_id',
         'academic_year_id',
         'grade',
+        'stage',
         'approved',
+        'continuing',
         'exception_note',
         'status',
     ];
@@ -23,6 +25,7 @@ class Capacity extends Model
     {
         return [
             'approved' => 'integer',
+            'continuing' => 'integer',
         ];
     }
 

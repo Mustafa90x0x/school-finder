@@ -18,6 +18,17 @@ class Interview extends Model
         'interviewer_id',
         'result',
         'notes',
+        // M04 (لوحة التصميم ص 18/21): سجلّ التقييم.
+        'kind',
+        'attended_at',
+        'attendance_recorded_by',
+        'outcome',
+        'recommendation',
+        'internal_note',
+        'outcome_recorded_by',
+        'outcome_recorded_at',
+        'outcome_approved_by',
+        'outcome_approved_at',
     ];
 
     protected function casts(): array
@@ -25,6 +36,9 @@ class Interview extends Model
         return [
             'scheduled_at' => 'datetime',
             'duration_minutes' => 'integer',
+            'attended_at' => 'datetime',
+            'outcome_recorded_at' => 'datetime',
+            'outcome_approved_at' => 'datetime',
         ];
     }
 
@@ -37,6 +51,16 @@ class Interview extends Model
     public function application(): BelongsTo
     {
         return $this->belongsTo(Application::class);
+    }
+
+    public function outcomeRecorder(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'outcome_recorded_by');
+    }
+
+    public function outcomeApprover(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'outcome_approved_by');
     }
 
     public function interviewer(): BelongsTo

@@ -13,7 +13,7 @@
                 <span class="text-sm font-bold text-ink bidi-ltr tabular-nums">{{ $readiness['progress'] }}% · {{ $readiness['done'] }}/{{ $readiness['total'] }} {{ __('messages.settings.readiness_total') }}</span>
             </div>
             <div class="h-2.5 rounded-full bg-[#E3DFD6] overflow-hidden">
-                <div class="h-full rounded-full bg-teal-500 transition-all" style="width: {{ $readiness['progress'] }}%"></div>
+                <div class="h-full rounded-full bg-primary transition-all" style="width: {{ $readiness['progress'] }}%"></div>
             </div>
         </div>
 
@@ -23,7 +23,7 @@
             <div class="space-y-3">
                 <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">
-                        <x-icon name="{{ $category === 'technical' ? 'grid' : ($category === 'accreditation' ? 'shield' : 'target') }}" class="w-4 h-4 text-teal-600" />
+                        <x-icon name="{{ $category === 'technical' ? 'grid' : ($category === 'accreditation' ? 'shield' : 'target') }}" class="w-4 h-4 text-primary" />
                         <h3 class="font-semibold font-display text-ink">{{ __('messages.settings.categories.' . $category) }}</h3>
                     </div>
                     <span class="sf-badge {{ $cat['progress'] === 100 ? 'badge-teal' : ($cat['progress'] >= 50 ? 'badge-amber' : 'badge-gray') }}">

@@ -13,7 +13,18 @@ class OrganizationFacility extends Model
         'capacity',
         'status',
         'notes',
+        'kind',
+        'branch_ids',
+        'status_note',
+        'sort',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'branch_ids' => 'array',
+        ];
+    }
 
     public function moduleCode(): string
     {
@@ -32,7 +43,10 @@ class OrganizationFacility extends Model
 
     public function getStatusLabelAttribute(): string
     {
-        return __('messages.org.facility_statuses.' . $this->status . '.label');
+        // M06 S05: حالات الإتاحة الجديدة (unavailable) وتسمياتها في lang/*/m06.php.
+        $key = 'm06.facility_statuses.' . $this->status;
+
+        return \Illuminate\Support\Facades\Lang::has($key) ? __($key) : __('messages.org.facility_statuses.' . $this->status . '.label');
     }
 
     public function getStatusColorAttribute(): string

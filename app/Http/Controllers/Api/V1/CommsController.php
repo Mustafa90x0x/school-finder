@@ -113,9 +113,19 @@ class CommsController extends ApiController
 
         $data = $request->validate([
             'enabled' => ['required', 'boolean'],
+            // المرسل المعتمد والملاحظة (شاشة القنوات M12): يُحفظان فقط إن أُرسلا،
+            // فطلب التبديل القديم بحقل enabled وحده لا يمسح شيئاً.
+            'sender' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'notes' => ['sometimes', 'nullable', 'string', 'max:500'],
         ]);
 
-        $row = $this->comms->setChannelEnabled($request->user(), (string) $channel->key, (bool) $data['enabled']);
+        $row = $request->hasAny(['sender', 'notes'])
+            ? $this->comms->updateChannel($request->user(), (string) $channel->key, [
+                'enabled' => (bool) $data['enabled'],
+                'sender' => array_key_exists('sender', $data) ? $data['sender'] : $channel->sender,
+                'notes' => array_key_exists('notes', $data) ? $data['notes'] : $channel->notes,
+            ])
+            : $this->comms->setChannelEnabled($request->user(), (string) $channel->key, (bool) $data['enabled']);
 
         return ApiEnvelope::item(CommChannelResource::make($row));
     }
@@ -166,6 +176,73 @@ class CommsController extends ApiController
         return ApiEnvelope::item(
             MessageTemplateResource::make($this->comms->approveTemplate($request->user(), $template)),
         );
+    }
+
+    /**
+     * DELETE /communications/templates/{id}/approval
+     *
+     * سحب الاعتماد إجراء رسمي معتمد مثل اعتماده، لا مجرد تبديل
+     * `is_approved` مخفي: القالب المعتمد قابل للإرسال، وسحبه يعيده
+     * إلى انتظار الاعتماد فله أثر على قالب قائم في القائمة.
+     *
+     * المسار `approval` بمفرده لا `revoke`: المورد هو الاعتماد
+     * نفسه، والفعل عليه. `DELETE` لا `PATCH`: لا حالة جديدة
+     * تُحفظ، بل يُحذف اعتماد قائم.
+     */
+    public function revokeTemplateApproval(Request $request, int $id): JsonResponse
+    {
+        $this->assertLevel($request, 'M12');
+
+        $template = $this->findTemplate($request, $id);
+
+        return ApiEnvelope::item(
+            MessageTemplateResource::make($this->comms->revokeApproval($request->user(), $template)),
+        );
+    }
+
+    /**
+     * PUT /communications/channels/{key}
+     *
+     * المسار بالمفتاح لا بالمعرّف، بخلاف `PATCH channels/{id}`:
+     * قناة لم تُضبط بعد لا تملك صفاً ولا `id`، فالعنوان بمعرّف
+     * يجعل إتمام ضبطها مستحيلاً — الشاشة تعرضها و`is_configured:
+     * false` فلا زرّ لها أصلاً. هنا العميل يملك المفتاح من
+     * الإعدادات فيستدعي المسار فينشأ الصف أو يُحدَّث، ويردّ
+     * `id` بعده.
+     *
+     * الحقول الثلاثة تُحفظ معاً لأن الضبط configuring واحد:
+     * إرسال `enabled` وحده عبر `PATCH` موجود أصلاً، وهذا
+     * المسار لضبط القناة كاملةً (المرسل المعتمد والملاحظة).
+     */
+    public function configureChannel(Request $request, string $key): JsonResponse
+    {
+        $this->assertLevel($request, 'M12');
+
+        $data = $request->validate([
+            'enabled' => ['required', 'boolean'],
+            'sender' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'notes' => ['sometimes', 'nullable', 'string', 'max:500'],
+        ]);
+
+        /*
+         * `updateChannel` يكتب `sender => $data['sender'] ?? null`،
+         * فهو يصفّر ما لم يُرسَل. هنا الحقلان `sometimes`، فطلب
+         * الضبط بلا مرسل كان يمسح المرسل المعتمد بضغطة — عكس
+         * `PATCH channels/{id}` الذي يحفظ الموجود عند غياب الحقل.
+         * الغائب يُقرأ من الصف القائم، والمقصد محذوف صراحةً بـ
+         * `null` فيبقى قابلاً للمسح.
+         */
+        $existing = CommChannel::where('organization_id', $this->organizationId($request))
+            ->where('key', $key)
+            ->first();
+
+        $row = $this->comms->updateChannel($request->user(), $key, [
+            'enabled' => (bool) $data['enabled'],
+            'sender' => array_key_exists('sender', $data) ? $data['sender'] : $existing?->sender,
+            'notes' => array_key_exists('notes', $data) ? $data['notes'] : $existing?->notes,
+        ]);
+
+        return ApiEnvelope::item(CommChannelResource::make($row));
     }
 
     /**
@@ -320,7 +397,8 @@ class CommsController extends ApiController
 
     private function deliveriesTab(Request $request): JsonResponse
     {
-        $base = $this->orgScopedQuery($request, DeliveryLog::class);
+        // نطاق الفروع عبر فرصة الرسالة (delivery_logs بلا branch_id): مستخدم بنطاق محدد لا يرى غير فروعه.
+        $base = CommsService::scopedDeliveries($request->user());
 
         if ($request->filled('channel')) {
             $base->where('channel', $this->filterIn($request, 'channel', CommsService::channelKeys()));

@@ -8,6 +8,11 @@ use App\Models\Subscription;
 use App\Models\SubscriptionPlan;
 use App\Services\BillingService;
 use App\Services\SettingService;
+use App\Models\PaymentTransaction;
+use App\Models\SubscriptionChangeRequest;
+use App\Services\Billing\PaymentService;
+use App\Services\Billing\PlanChangeService;
+use App\Support\M09M10\Access;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -37,61 +42,132 @@ class SubscriptionController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user();
+        $orgId = $user->organization_id;
 
-        $tabs = ['plans', 'limits', 'subscribe', 'invoices', 'payments'];
-        $tab = $request->query('tab', 'plans');
-        $tab = in_array($tab, $tabs, true) ? $tab : 'plans';
+        // ترتيب المرجع (M10): الاشتراك الحالي · الاستخدام والحدود · الخطط والتغيير · الفواتير · وسائل الدفع والمعاملات.
+        $tabs = ['subscribe', 'limits', 'plans', 'invoices', 'payments'];
+        $tab = $request->query('tab', 'subscribe');
+        $tab = in_array($tab, $tabs, true) ? $tab : 'subscribe';
 
-        $plans = $this->billing->plans($user);
-        $subscription = $this->billing->currentSubscription($user);
-        $usage = $this->billing->usage($user);
-        $invoices = $this->billing->invoices($user);
-        $methods = PaymentMethod::where('organization_id', $user->organization_id)
-            ->orderByDesc('is_default')
-            ->orderByDesc('id')
-            ->get();
+        $changes = app(PlanChangeService::class);
+        $subscription = $changes->liveSubscription($orgId) ?? $this->billing->currentSubscription($user)?->load('plan');
 
-        $orgSettings = (new SettingService)->allGroups($user->organization);
-        $orgCurrency = $orgSettings['s01']['currency'] ?? 'EGP';
-
-        $plans->map(function ($plan) use ($user) {
-            $plan->is_current = Subscription::where('organization_id', $user->organization_id)
-                ->where('plan_id', $plan->id)
-                ->exists();
-
-            return $plan;
-        });
-
-        $totals = [
-            'plans' => $plans->count(),
-            'limits' => count($usage['limits']),
-            'subscription' => $subscription?->status ?? 'none',
-            'invoices_total' => $invoices->sum('amount'),
-            'invoices_paid' => $invoices->where('status', 'paid')->count(),
-            'invoices_pending' => $invoices->where('status', 'pending')->count(),
-            'methods' => $methods->count(),
+        $data = [
+            'tab' => $tab,
+            'subscription' => $subscription,
+            'canFinance' => Access::can($user, 'finance'),
+            'canExport' => Access::can($user, 'billing_export'),
+            'gateway' => PaymentService::gateway(),
+            'pendingChange' => $changes->pendingRequest($orgId),
         ];
 
-        return view('subscription.index', [
-            'tab' => $tab,
-            'plans' => $plans,
-            'subscription' => $subscription,
+        $data += match ($tab) {
+            'subscribe' => $this->subscribeTab($user, $subscription),
+            'limits' => $this->limitsTab($user),
+            'plans' => $this->plansTab($request, $subscription),
+            'invoices' => $this->invoicesTab($request),
+            'payments' => $this->paymentsTab($user),
+        };
+
+        return view('subscription.index', $data);
+    }
+
+    private function subscribeTab($user, ?Subscription $subscription): array
+    {
+        return [
+            'branches' => \App\Models\Branch::where('organization_id', $user->organization_id)->orderBy('sort')->orderBy('id')->get(['id', 'name', 'is_active']),
+            'defaultMethod' => PaymentMethod::where('organization_id', $user->organization_id)->orderByDesc('is_default')->orderByDesc('id')->first(),
+        ];
+    }
+
+    private function limitsTab($user): array
+    {
+        $usage = $this->billing->usage($user);
+
+        // «تظهر هنا المزايا التي لها حد معتمد في تعريف الخطة فقط».
+        $rows = collect($usage['limits'])
+            ->filter(fn ($limit) => $limit !== null)
+            ->map(fn ($limit, $key) => [
+                'key' => $key,
+                'used' => (int) ($usage['usage'][$key] ?? 0),
+                'limit' => (int) $limit,
+                'ratio' => (int) $limit > 0 ? ($usage['usage'][$key] ?? 0) / (int) $limit : null,
+                'over' => ($usage['usage'][$key] ?? 0) > (int) $limit,
+            ])
+            ->values();
+
+        return [
             'usageData' => $usage,
+            'limitRows' => $rows,
+            'nearest' => $rows->filter(fn ($r) => $r['ratio'] !== null)->sortByDesc('ratio')->take(2)->values(),
+            'unlimited' => collect($usage['limits'])->filter(fn ($l) => $l === null)->keys(),
+            'activeUsers' => \App\Models\User::where('organization_id', $user->organization_id)->where('is_active', true)->count(),
+            'threshold' => \App\Services\SubscriptionLimitWarning::APPROACHING_THRESHOLD,
+        ];
+    }
+
+    private function plansTab(Request $request, ?Subscription $subscription): array
+    {
+        $user = $request->user();
+        $plans = $this->billing->plans($user)->filter(fn ($p) => $p->is_active)->values();
+
+        $preview = null;
+        if ($request->filled('preview')) {
+            $period = in_array($request->query('period'), ['monthly', 'annual'], true) ? $request->query('period') : ($subscription?->period ?? 'monthly');
+            $target = $plans->firstWhere('id', (int) $request->query('preview'));
+            $preview = $target ? app(PlanChangeService::class)->preview($user, $target, $period) : null;
+        }
+
+        return [
+            'plans' => $plans,
+            'preview' => $preview,
+            'recentRequests' => SubscriptionChangeRequest::where('organization_id', $user->organization_id)
+                ->with(['toPlan:id,name,key,is_global', 'fromPlan:id,name,key,is_global', 'requester:id,name', 'decider:id,name'])
+                ->latest('id')->limit(5)->get(),
+        ];
+    }
+
+    private function invoicesTab(Request $request): array
+    {
+        $user = $request->user();
+        $invoices = Invoice::where('organization_id', $user->organization_id)
+            ->with(['subscription.plan:id,name,key,is_global,currency', 'campaigns:id,name,invoice_id,paid_amount', 'transactions:id,invoice_id,status,external_id,provider'])
+            ->orderByDesc('issued_at')->orderByDesc('id')
+            ->get();
+
+        $selected = $request->filled('invoice')
+            ? $invoices->firstWhere('id', (int) $request->query('invoice'))
+            : ($invoices->first(fn ($i) => in_array($i->status, ['pending', 'overdue'], true)) ?? $invoices->first());
+
+        return [
             'invoices' => $invoices,
-            'methods' => $methods,
-            'providers' => BillingService::providers(),
-            'currencies' => BillingService::currencies(),
-            'orgCurrency' => $orgCurrency,
-            'totals' => $totals,
-        ]);
+            'selected' => $selected,
+            'pdfAvailable' => (bool) config('m09m10.billing.invoice_pdf'),
+        ];
+    }
+
+    private function paymentsTab($user): array
+    {
+        return [
+            'methods' => PaymentMethod::where('organization_id', $user->organization_id)->orderByDesc('is_default')->orderByDesc('id')->get(),
+            'transactions' => PaymentTransaction::where('organization_id', $user->organization_id)
+                ->with(['invoice:id,number', 'retries:id,retry_of_id,external_id,status', 'retryOf:id,external_id'])
+                ->orderByDesc('occurred_at')->orderByDesc('id')->limit(100)->get(),
+            'payableInvoices' => Invoice::where('organization_id', $user->organization_id)->whereIn('status', ['pending', 'overdue'])->orderBy('due_at')->get(),
+        ];
     }
 
     /* ------------------------------------------------------------------ */
     /* الخطط                                                              */
     /* ------------------------------------------------------------------ */
 
-    public function storePlan(Request $request): RedirectResponse
+    public function storePlan(Request $request): RedirectResponse|Response
     {
+        // M10: إجراء مالي — m10.record («تفويض مالي»).
+        if (! Access::can($request->user(), 'finance')) {
+            return Access::deny('finance', 'M10');
+        }
+
         $validator = Validator::make($request->all(), [
             'name' => ['required', 'string', 'max:120'],
             'key' => ['nullable', 'string', 'max:60', 'regex:/^[a-z0-9\-_]+$/'],
@@ -124,6 +200,11 @@ class SubscriptionController extends Controller
 
     public function updatePlan(Request $request, SubscriptionPlan $plan): RedirectResponse|Response
     {
+        // M10: إجراء مالي — m10.record («تفويض مالي»).
+        if (! Access::can($request->user(), 'finance')) {
+            return Access::deny('finance', 'M10');
+        }
+
         if ($plan->is_global || $plan->organization_id !== $request->user()->organization_id) {
             return $this->denyRecord();
         }
@@ -147,6 +228,11 @@ class SubscriptionController extends Controller
 
     public function destroyPlan(Request $request, SubscriptionPlan $plan): RedirectResponse|Response
     {
+        // M10: إجراء مالي — m10.record («تفويض مالي»).
+        if (! Access::can($request->user(), 'finance')) {
+            return Access::deny('finance', 'M10');
+        }
+
         if ($plan->is_global || $plan->organization_id !== $request->user()->organization_id) {
             return $this->denyRecord();
         }
@@ -164,8 +250,13 @@ class SubscriptionController extends Controller
     /* الاشتراك                                                            */
     /* ------------------------------------------------------------------ */
 
-    public function subscribe(Request $request): RedirectResponse
+    public function subscribe(Request $request): RedirectResponse|Response
     {
+        // M10: إجراء مالي — m10.record («تفويض مالي»).
+        if (! Access::can($request->user(), 'finance')) {
+            return Access::deny('finance', 'M10');
+        }
+
         $validator = Validator::make($request->all(), [
             'plan_id' => ['required', 'integer', 'exists:subscription_plans,id'],
             'period' => ['required', 'string', Rule::in(['monthly', 'annual'])],
@@ -193,6 +284,11 @@ class SubscriptionController extends Controller
 
     public function markInvoicePaid(Request $request, Invoice $invoice): RedirectResponse|Response
     {
+        // M10: إجراء مالي — m10.record («تفويض مالي»).
+        if (! Access::can($request->user(), 'finance')) {
+            return Access::deny('finance', 'M10');
+        }
+
         if ($invoice->organization_id !== $request->user()->organization_id) {
             return $this->denyRecord();
         }
@@ -210,8 +306,13 @@ class SubscriptionController extends Controller
     /* وسائل الدفع                                                         */
     /* ------------------------------------------------------------------ */
 
-    public function storeMethod(Request $request): RedirectResponse
+    public function storeMethod(Request $request): RedirectResponse|Response
     {
+        // M10: إجراء مالي — m10.record («تفويض مالي»).
+        if (! Access::can($request->user(), 'finance')) {
+            return Access::deny('finance', 'M10');
+        }
+
         $validator = Validator::make($request->all(), [
             'provider' => ['required', 'string', Rule::in(BillingService::providers())],
             'currency' => ['nullable', 'string', 'max:4', Rule::in(BillingService::currencies())],
@@ -236,6 +337,11 @@ class SubscriptionController extends Controller
 
     public function defaultMethod(Request $request, PaymentMethod $method): RedirectResponse|Response
     {
+        // M10: إجراء مالي — m10.record («تفويض مالي»).
+        if (! Access::can($request->user(), 'finance')) {
+            return Access::deny('finance', 'M10');
+        }
+
         if ($method->organization_id !== $request->user()->organization_id) {
             return $this->denyRecord();
         }
@@ -251,6 +357,11 @@ class SubscriptionController extends Controller
 
     public function destroyMethod(Request $request, PaymentMethod $method): RedirectResponse|Response
     {
+        // M10: إجراء مالي — m10.record («تفويض مالي»).
+        if (! Access::can($request->user(), 'finance')) {
+            return Access::deny('finance', 'M10');
+        }
+
         if ($method->organization_id !== $request->user()->organization_id) {
             return $this->denyRecord();
         }

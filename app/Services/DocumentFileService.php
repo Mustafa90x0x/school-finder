@@ -71,8 +71,13 @@ class DocumentFileService
         $document->forceFill(array_merge(
             $this->fileAttributes($actor, $disk, "{$directory}/{$final}", $mime, $file),
             $this->scan($document, $disk, "{$directory}/{$final}"),
-            ['status' => 'submitted', 'submitted_at' => now()],
+            ['status' => 'submitted', 'submitted_at' => now(), 'rejection_reason' => null, 'reviewed_by' => null, 'reviewed_at' => null],
         ))->save();
+
+        // M04 (ص 17): كل رفع إصدار جديد قيد المراجعة، ويُغلق طلب الاستكمال المفتوح على المستند.
+        \App\Models\ApplicationDocumentVersion::recordUpload($document, $actor->id);
+        \App\Models\ApplicationCompletionRequest::where('application_document_id', $document->id)
+            ->whereNull('fulfilled_at')->update(['fulfilled_at' => now()]);
 
         $this->audit->log(
             'document.file_stored',

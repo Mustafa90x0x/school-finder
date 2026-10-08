@@ -64,7 +64,8 @@ class TeamM09Test extends TestCase
             ->assertSee(__('messages.team.tabs.roles'))
             ->assertSee(__('messages.team.tabs.scope'))
             ->assertSee(__('messages.team.tabs.audit'))
-            ->assertSee(__('messages.team.kpi_members'));
+            // لوحة التصميم (ص 53) أزالت بطاقات المؤشرات؛ شريط حالات العضوية يحل محلها.
+            ->assertSee(__('m09m10.members.strip'));
     }
 
     public function test_unknown_tab_falls_back_to_members(): void
@@ -200,6 +201,11 @@ class TeamM09Test extends TestCase
             'role_id' => Role::where('key', 'acceptance-coordinator')->value('id'),
             'branch_scope' => null,
         ]);
+
+        // إدارة الأعضاء صارت تتطلب m09.record أو m09.members.manage (لا m09.screen وحده)؛
+        // يُمنح المدير المساعد المفتاح الإداري حتى يبقى الاختبار عن قاعدة «آخر مدير» لا عن الصلاحية.
+        Role::where('key', 'acceptance-coordinator')->whereNotNull('organization_id')->firstOrFail()
+            ->permissions()->attach(\App\Models\Permission::where('key', 'm09.members.manage')->value('id'));
 
         $this->actingAs($manager)
             ->from(route('team.index'))
@@ -410,7 +416,9 @@ class TeamM09Test extends TestCase
             ->from(route('team.index'))
             ->patch(route('team.scopes.update', $assignment), [
                 'role_id' => $newRole->id,
-                'branches' => [],
+                // S-1: «كل الفروع» إشارة صريحة. كانت هنا [] تُفسَّر «كل الفروع» — ذلك هو الخلل المُصلَح؛
+                // رفض القائمة الفارغة مُختبَر في Tests\Feature\Security\BranchScopeAssignmentTest.
+                'branches' => ['_all' => 1],
             ])
             ->assertRedirect()
             ->assertSessionHas('sf_toast');

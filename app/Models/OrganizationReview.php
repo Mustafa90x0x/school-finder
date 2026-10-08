@@ -14,11 +14,20 @@ class OrganizationReview extends Model
         'status',
         'reviewed_by',
         'reviewed_at',
+        'branch_id',
+        'reply_text',
+        'replied_at',
+        'replied_by',
+        'flag_reason',
+        'flagged_at',
+        'flagged_by',
     ];
 
     protected function casts(): array
     {
         return [
+            'replied_at' => 'datetime',
+            'flagged_at' => 'datetime',
             'rating' => 'integer',
             'reviewed_at' => 'datetime',
         ];
@@ -37,6 +46,16 @@ class OrganizationReview extends Model
     public function reviewer()
     {
         return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    public function branch()
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    public function replier()
+    {
+        return $this->belongsTo(User::class, 'replied_by');
     }
 
     public function getStatusLabelAttribute(): string

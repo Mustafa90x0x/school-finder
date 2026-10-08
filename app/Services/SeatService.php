@@ -41,8 +41,17 @@ class SeatService
     /* المعادلة المعتمدة */
     /* ------------------------------------------------------------------ */
 
-    /** المسجّلون (طلبات بحالة «مسجّل») لسطر السعة. */
+    /**
+     * المسجّلون لسطر السعة = القائمون (capacities.continuing) + الجدد من القبول
+     * (طلبات بحالة «مسجّل»). لوحة التصميم M05 S01: «قائمون · جديد من القبول».
+     */
     public static function registeredFor(Capacity $capacity): int
+    {
+        return (int) $capacity->continuing + self::newEnrolledFor($capacity);
+    }
+
+    /** الجدد من القبول: طلبات «مسجّل» لنفس الفرع والعام والصف. */
+    public static function newEnrolledFor(Capacity $capacity): int
     {
         return Application::query()
             ->where('organization_id', $capacity->organization_id)
@@ -130,6 +139,99 @@ class SeatService
             $user->id,
             $user->organization_id,
         );
+
+        return $capacity->fresh();
+    }
+
+    /**
+     * حفظ السعة دفعةً من وضع التحرير في المصفوفة (لوحة التصميم M05 S01).
+     *
+     * لا خفض تحت الإشغال الحالي هنا (الحدّ الأدنى = المسجلون + الحجوزات الفعالة)؛
+     * ما دون ذلك استثناء موثق من مسار التعديل المفرد. كل تغيير يُقيَّد في التدقيق،
+     * والدفعة كلها أو لا شيء.
+     *
+     * @param  array<int, int>  $changes  capacity_id => approved
+     * @param  \Illuminate\Support\Collection<int, Capacity>  $capacities  الأسطر المسموحة (نطاق المستخدم)
+     * @return int عدد الأسطر التي تغيّرت
+     */
+    public function updateCapacities(User $user, array $changes, \Illuminate\Support\Collection $capacities): int
+    {
+        $errors = [];
+
+        foreach ($changes as $id => $approved) {
+            $capacity = $capacities->firstWhere('id', (int) $id);
+
+            if (! $capacity) {
+                $errors["capacities.$id"] = __('m05.matrix.out_of_scope');
+                continue;
+            }
+
+            $min = self::committedFor($capacity);
+
+            if ((int) $approved < $min) {
+                $errors["capacities.$id"] = __('m05.matrix.below_min', ['grade' => $capacity->grade, 'min' => $min]);
+            }
+        }
+
+        if ($errors !== []) {
+            throw DomainRuleViolation::make(ErrorCode::CAPACITY_BELOW_COMMITTED, $errors);
+        }
+
+        $changed = 0;
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($user, $changes, $capacities, &$changed) {
+            foreach ($changes as $id => $approved) {
+                $capacity = $capacities->firstWhere('id', (int) $id);
+
+                if ((int) $capacity->approved === (int) $approved) {
+                    continue;
+                }
+
+                $old = $capacity->approved;
+                $capacity->update(['approved' => (int) $approved, 'exception_note' => null]);
+
+                $this->audit->log(
+                    'capacity.changed',
+                    'M05',
+                    $capacity->getMorphClass(),
+                    $capacity->id,
+                    ['approved' => $old],
+                    ['approved' => (int) $approved, 'via' => 'matrix'],
+                    $user->id,
+                    $user->organization_id,
+                );
+
+                $changed++;
+            }
+        });
+
+        return $changed;
+    }
+
+    /** تحديث خصائص السطر غير المعادلة: المرحلة والقائمون (مع تدقيق). */
+    public function updateCapacityProfile(User $user, Capacity $capacity, array $data): Capacity
+    {
+        $data = array_intersect_key($data, array_flip(['stage', 'continuing']));
+
+        if ($data === []) {
+            return $capacity;
+        }
+
+        $old = $capacity->only(array_keys($data));
+        $capacity->update($data);
+
+        if ($capacity->wasChanged()) {
+            $this->audit->log(
+                'capacity.profile_changed',
+                'M05',
+                $capacity->getMorphClass(),
+                $capacity->id,
+                $old,
+                $capacity->only(array_keys($data)),
+                $user->id,
+                $user->organization_id,
+            );
+        }
 
         return $capacity->fresh();
     }

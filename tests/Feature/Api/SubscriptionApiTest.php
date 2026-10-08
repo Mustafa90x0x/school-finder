@@ -663,11 +663,271 @@ class SubscriptionApiTest extends ApiTestCase
         $this->assertDatabaseMissing('subscription_plans', ['name' => 'Nope']);
     }
 
-    public function test_guests_are_rejected_with_401(): void
+public function test_guests_are_rejected_with_401(): void
     {
         $this->getJson('/api/v1/subscription')->assertUnauthorized();
     }
 
+    /* ------------------------------------------------------------------ */
+    /* الإلغاء                                                              */
+    /* ------------------------------------------------------------------ */
+
+    public function test_cancelling_closes_the_live_subscription_and_stops_renewal(): void
+    {
+        $plan = $this->ownPlan();
+
+        $this->postJson('/api/v1/subscription/subscribe', [
+            'plan_id' => $plan->id,
+            'period' => 'monthly',
+            'auto_renew' => true,
+        ], $this->admin())->assertOk();
+
+        $before = Subscription::where('organization_id', $this->primaryOrg()->id)
+            ->where('status', 'active')
+            ->firstOrFail();
+
+        $response = $this->postJson('/api/v1/subscription/cancel', [
+            'reason' => 'انتقل إلى منصة أخرى',
+        ], $this->admin())
+            ->assertOk()
+            ->assertJsonPath('data.status', 'canceled')
+            ->assertJsonPath('data.auto_renew', false);
+
+        $after = $before->fresh();
+
+        $this->assertSame('canceled', $after->status);
+        $this->assertFalse((bool) $after->auto_renew);
+        $this->assertNotNull($after->canceled_at);
+        $this->assertSame(
+            $response->json('data.id'),
+            $before->id,
+            'الإلغاء يجب أن يمسّ الاشتراك الجاري لا غيره.'
+        );
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'billing.canceled',
+            'module' => 'M10',
+            'organization_id' => $this->primaryOrg()->id,
+        ]);
+    }
+
+    /**
+     * الفاتورة المعلّقة تبقى بعد الإلغاء.
+     *
+     * الإلغاء يوقف التجديد لا ما فات: الفاتورة أُصدرت نظير فترة
+     * بدأت، ومحوها يجعل الإلغاء تنازلاً عن دين مستحق.
+     */
+    public function test_cancelling_leaves_the_pending_invoice_alone(): void
+    {
+        $plan = $this->ownPlan(['price_monthly' => 400, 'currency' => 'SAR']);
+
+        $this->postJson('/api/v1/subscription/subscribe', [
+            'plan_id' => $plan->id,
+            'period' => 'monthly',
+        ], $this->admin())->assertOk();
+
+        $invoice = Invoice::where('organization_id', $this->primaryOrg()->id)
+            ->where('status', 'pending')
+            ->firstOrFail();
+
+        $this->postJson('/api/v1/subscription/cancel', [], $this->admin())->assertOk();
+
+        $this->assertSame('pending', $invoice->fresh()->status);
+    }
+
+    /**
+     * بلا اشتراك حيّ: 409 لا 200.
+     *
+     * `currentSubscription()` تعيد أحدث صفّ أيّاً كانت حالته،
+     * فاستعمالها هنا يجعل الإلغاء على اشتراك منتهٍ يعيد 200
+     * ويكتب `canceled_at` جديداً على صفّ متقادم. الرفض صريح
+     * يجعل العميل يعرض «لا يوجد اشتراك» لا «أُلغي»».
+     */
+    public function test_cancelling_without_a_live_subscription_is_a_conflict(): void
+    {
+        $this->clearSubscriptions();
+
+        $expired = Subscription::create([
+            'organization_id' => $this->primaryOrg()->id,
+            'plan_id' => $this->ownPlan()->id,
+            'status' => 'expired',
+            'period' => 'monthly',
+            'started_at' => now()->subYear(),
+            'renews_at' => now()->subDay(),
+        ]);
+
+        $this->postJson('/api/v1/subscription/cancel', [], $this->admin())
+            ->assertStatus(409)
+            ->assertJsonPath('errors.0.code', ErrorCode::NO_ACTIVE_SUBSCRIPTION);
+
+        $this->assertSame('expired', $expired->fresh()->status);
+        $this->assertNull($expired->fresh()->canceled_at);
+    }
+
+    public function test_cancelling_twice_is_a_conflict_not_a_silent_second_write(): void
+    {
+        $this->clearSubscriptions();
+
+        $plan = $this->ownPlan();
+
+        $this->postJson('/api/v1/subscription/subscribe', [
+            'plan_id' => $plan->id,
+            'period' => 'monthly',
+        ], $this->admin())->assertOk();
+
+        $this->postJson('/api/v1/subscription/cancel', [], $this->admin())->assertOk();
+
+        $this->postJson('/api/v1/subscription/cancel', [], $this->admin())
+            ->assertStatus(409)
+            ->assertJsonPath('errors.0.code', ErrorCode::NO_ACTIVE_SUBSCRIPTION);
+    }
+
+    public function test_cancelling_writes_nothing_for_a_rival_tenant(): void
+    {
+        $this->clearSubscriptions();
+
+        $rival = $this->rivalTenant(['M10']);
+
+        $rivalPlan = SubscriptionPlan::create([
+            'organization_id' => $rival['org']->id,
+            'name' => 'Rival Plan',
+            'key' => 'rival-plan-'.Str::random(4),
+            'is_global' => false,
+        ]);
+
+        $rivalSubscription = Subscription::create([
+            'organization_id' => $rival['org']->id,
+            'plan_id' => $rivalPlan->id,
+            'status' => 'active',
+            'period' => 'monthly',
+            'started_at' => now(),
+            'renews_at' => now()->addMonth(),
+        ]);
+
+        // المسار بلا معرّف، فلا سجل يُرفَض — بل الطلب لا يجد
+        // اشتراكاً في نطاق المؤسسة فيرفض 409 ولا يلمس
+        // صفّ المؤسسة الأخرى إطلاقاً.
+        $this->postJson('/api/v1/subscription/cancel', [], $this->admin())
+            ->assertStatus(409);
+
+        $this->assertSame('active', $rivalSubscription->fresh()->status);
+        $this->assertNull($rivalSubscription->fresh()->canceled_at);
+    }
+
+    public function test_cancelling_requires_the_record_permission(): void
+    {
+        $plan = $this->ownPlan();
+
+        $this->postJson('/api/v1/subscription/subscribe', [
+            'plan_id' => $plan->id,
+            'period' => 'monthly',
+        ], $this->admin())->assertOk();
+
+        $reader = $this->userWithPermissions(
+            [['key' => 'm10.screen']],
+            $this->primaryOrg(),
+        );
+
+        $this->postJson('/api/v1/subscription/cancel', [], $this->tokenFor($reader))
+            ->assertStatus(403)
+            ->assertJsonPath('errors.0.code', ErrorCode::NO_MODULE_PERMISSION);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* تفاصيل المفرد (C-M10-1)                                             */
+    /* ------------------------------------------------------------------ */
+
+    public function test_an_invoice_is_readable_on_its_own(): void
+    {
+        $plan = $this->ownPlan(['price_monthly' => 250, 'currency' => 'SAR']);
+
+        $this->postJson('/api/v1/subscription/subscribe', [
+            'plan_id' => $plan->id,
+            'period' => 'monthly',
+        ], $this->admin())->assertOk();
+
+        $invoice = Invoice::where('organization_id', $this->primaryOrg()->id)
+            ->where('status', 'pending')
+            ->firstOrFail();
+
+        $this->getJson('/api/v1/subscription/invoices/'.$invoice->id, $this->admin())
+            ->assertOk()
+            ->assertJsonPath('data.id', $invoice->id)
+            ->assertJsonPath('data.number', $invoice->number)
+            ->assertJsonStructure([
+                'data' => [
+                    'id', 'number', 'status', 'amount', 'currency',
+                    'due_at', 'paid_at', 'subscription_id',
+                ],
+            ]);
+    }
+
+    public function test_a_payment_method_is_readable_on_its_own(): void
+    {
+        $this->clearMethods();
+
+        $method = PaymentMethod::create([
+            'organization_id' => $this->primaryOrg()->id,
+            'provider' => 'card',
+            'is_default' => true,
+        ]);
+
+        $this->getJson('/api/v1/subscription/methods/'.$method->id, $this->admin())
+            ->assertOk()
+            ->assertJsonPath('data.id', $method->id)
+            ->assertJsonPath('data.provider', 'card')
+            ->assertJsonPath('data.is_default', true)
+            ->assertJsonStructure([
+                'data' => ['id', 'provider', 'currency', 'masked', 'is_default', 'created_at'],
+            ]);
+    }
+
+    /**
+     * القوائم وحدها كانت تفرض النطاق بالاستعلام؛ التفاصيل تمرّ
+     * بـ`find` حراً، فبلا فحص هنا تسريب عبر تخمين المعرّف.
+     */
+    public function test_reading_a_rival_invoice_or_method_is_404(): void
+    {
+        $rival = $this->rivalTenant(['M10']);
+
+        $rivalInvoice = Invoice::create([
+            'organization_id' => $rival['org']->id,
+            'number' => 'RIVAL-'.Str::random(6),
+            'status' => 'pending',
+            'amount' => 99,
+        ]);
+
+        $rivalMethod = PaymentMethod::create([
+            'organization_id' => $rival['org']->id,
+            'provider' => 'card',
+            'is_default' => true,
+        ]);
+
+        $this->getJson('/api/v1/subscription/invoices/'.$rivalInvoice->id, $this->admin())->assertNotFound();
+        $this->getJson('/api/v1/subscription/methods/'.$rivalMethod->id, $this->admin())->assertNotFound();
+
+        $this->getJson('/api/v1/subscription/invoices/999999', $this->admin())->assertNotFound();
+        $this->getJson('/api/v1/subscription/methods/999999', $this->admin())->assertNotFound();
+    }
+
+    public function test_reading_a_single_record_requires_only_the_screen_permission(): void
+    {
+        $reader = $this->userWithPermissions(
+            [['key' => 'm10.screen']],
+            $this->primaryOrg(),
+        );
+
+        $method = PaymentMethod::create([
+            'organization_id' => $this->primaryOrg()->id,
+            'provider' => 'card',
+        ]);
+
+        $this->getJson('/api/v1/subscription/methods/'.$method->id, $this->tokenFor($reader))
+            ->assertOk();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* مساعدات                                                              */
     /* ------------------------------------------------------------------ */
     /* مساعدات */
     /* ------------------------------------------------------------------ */
@@ -686,7 +946,7 @@ class SubscriptionApiTest extends ApiTestCase
     }
 
     /**
-     * اشتراكات هذه المؤسسة فقط — لا актив منها بالضرورة.
+     * اشتراكات هذه المؤسسة فقط — لا يجمع غيرها بالضرورة.
      *
      * بيانات العيّنة تحتوي اشتراكاً وفاتورة مُسدَّدة مسبقاً،
      * فالعدّ على كل صفّ يعطي رقماً لا صلة له بما يفحصه
@@ -695,6 +955,17 @@ class SubscriptionApiTest extends ApiTestCase
     private function subscriptions(): Collection
     {
         return Subscription::where('organization_id', $this->primaryOrg()->id)->get();
+    }
+
+    /**
+     * لا اشتراك حيّ في مؤسستنا.
+     *
+     * بيانات العيّنة تشترك بخطة `professional`، فببلا هذا يبقى
+     * اختبار «بلا اشتراك» يجد واحداً ويفشل في معناه.
+     */
+    private function clearSubscriptions(): void
+    {
+        Subscription::where('organization_id', $this->primaryOrg()->id)->delete();
     }
 
     private function clearMethods(): void

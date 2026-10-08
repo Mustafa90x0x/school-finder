@@ -407,5 +407,82 @@ Also awaiting decision: the `documentTypes()` dead-code situation in §2.5.
 - [x] Tests, seeders, documentation inspected (§1.6, §1.7, §2.6)
 - [x] Existing `docs/AUDIT_FOLLOWUPS.md` left untouched; this is a new file
 - [x] **No application code modified during Phase 0**
-- [ ] Phase 1 — awaiting go-ahead
+- [x] Phase 1 — delivered (see §6)
 - [ ] Phase 2 proposals — awaiting go-ahead
+
+---
+
+## 6. Phase 1 — warn-and-allow, delivered
+
+### 6.1 The seven operations
+
+Each is an existing `store`/`register` action; none is new. The warning is
+attached to the response it already returns, so no request or route shape changed.
+
+| Resource | Endpoint | Method | `meta.warnings` |
+| --- | --- | --- | --- |
+| branches | `POST /api/v1/organization/branches` | `OrganizationController::storeBranch` | `max_branches` |
+| leads | `POST /api/v1/leads` | `LeadController::store` | `max_leads` |
+| visits | `POST /api/v1/visits` | `VisitController::store` | `max_visits` |
+| applications | `POST /api/v1/applications` | `ApplicationController::store` | `max_applications` |
+| seats | `POST /api/v1/seats/applications/{id}/register` | `SeatController::register` | `max_seats` |
+| campaigns | `POST /api/v1/campaigns` | `CampaignController::store` | `max_campaigns` |
+| users | `POST /api/v1/team/members` | `TeamController::storeMember` | `max_users` |
+
+### 6.2 Decisions as implemented
+
+- **S1 — Plans page as destination.** `upgrade_url` is `route('subscription.index',
+  ['tab' => 'plans'])`, the route that already exists. No `/upgrade` route is
+  invented; an unresolvable URL is worse than none.
+- **S2 — `meta.warnings[]`.** No new top-level envelope key, no new response
+  class. `ApiEnvelope` was not modified: an empty meta is already coerced to
+  `null`, so `warnings` is simply absent when there is nothing to say.
+- **S3 — All seven operations**, per the table above.
+- **S4 — 80% threshold**, `SubscriptionLimitWarning::APPROACHING_THRESHOLD = 0.8`,
+  one constant for all seven resources. The numeric `threshold` ships in every
+  warning so a client never hardcodes the rule.
+- **S5 — API only.** No Blade, no JS, no M11 behaviour touched.
+
+### 6.3 Boundaries
+
+- **No enforcement.** The warning code path contains no `throw` and no status
+  change. `test_creating_beyond_the_limit_is_exceeded_and_still_succeeds` asserts
+  `201` *and* that the row exists.
+- **No new 409.** Every pre-existing conflict code is untouched; the full suite
+  passes unchanged.
+- **No `subscription_limits` writes.** `usage()` already computes live counts and
+  nothing reads that table. The warning counts with one targeted query per
+  resource and writes nothing.
+- **`reached` and `exceeded` are distinct.** Hitting the ceiling and blowing
+  past it are different facts for the client; merging them loses that.
+- **Counting happens after the create**, so `current` includes the new record.
+  "How much is left" is the useful question, not "how much was there before".
+- **`null` limit means unlimited** and warns nothing. A zero or negative limit is
+  corrupt data and also warns nothing — advice built on a broken ceiling is worse
+  than silence.
+- **Counts are org-scoped.** A rival tenant's rows cannot inflate `current`;
+  this is asserted, not assumed.
+- **`alert_on_limit` untouched**, as decided.
+- **Seats count registered applications only** (`registered_at` not null), the
+  same definition `usage()` uses, so the warning and the limits tab cannot
+  disagree.
+
+### 6.4 Files
+
+- New: `app/Services/SubscriptionLimitWarning.php` (the seam),
+  `tests/Feature/Api/SubscriptionLimitWarningTest.php` (22 tests).
+- Modified: the seven V1 controllers (injection + one `meta` line each),
+  `lang/{ar,en}/messages.php` (three message keys + the `branches` usage label).
+- Not modified: `ApiEnvelope`, `BillingService`, routes, migrations, models,
+  `public/openapi.json`, any Blade view.
+
+### 6.5 Verification
+
+- Focused: `SubscriptionLimitWarningTest` 22 passed (117 assertions).
+- The seven controllers' own suites: 112 passed, then 143 passed.
+- Full suite: **701 passed (4972 assertions)**, up from 677 — the 24 new tests
+  are the 22 above plus the two that arrived with the parallel `description`
+  work already in the tree.
+- `php artisan api:openapi --check`: contract matches (94 paths, 117 operations).
+- `composer validate --no-check-publish`: valid.
+- Baseline for comparison: commit `1cd87c0`.

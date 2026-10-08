@@ -7,7 +7,8 @@
     @php
         $key = $field['key'];
         $value = $values[$group][$key] ?? $field['default'];
-        $label = __('messages.settings.fields.' . $group . '.' . $key);
+        // مفاتيح الترجمة مسطحة بنقطة ('s01.org_locale')، والمترجم يقرأ النقطة كتداخل؛ فتُقرأ المصفوفة مباشرة.
+        $label = \App\Services\SettingService::fieldLabel($group, $key);
         $labelKey = match ($key) {
             'org_locale' => 'locales',
             'week_start' => 'weeks',
@@ -25,7 +26,7 @@
             <span class="text-sm text-ink">{{ $label }}</span>
             <span class="flex items-center gap-2">
                 <input type="hidden" name="{{ $key }}" value="0">
-                <input type="checkbox" name="{{ $key }}" value="1" @checked((bool) $value) {{ $disabled }} class="rounded border-[#E3DFD6] text-teal-600 focus:ring-teal-500" />
+                <input type="checkbox" name="{{ $key }}" value="1" @checked((bool) $value) {{ $disabled }} class="rounded border-[#E3DFD6] text-primary focus:ring-primary" />
             </span>
         </label>
     @elseif ($field['type'] === 'select')
@@ -43,12 +44,13 @@
         <fieldset @if (! $canManage) disabled @endif>
             <x-input-label>{{ $label }}</x-input-label>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-xl border border-[#E3DFD6] p-3">
-                @foreach ($docTypes as $doc)
+                {{-- حقل json بخيارات صريحة (أيام العمل) أو أنواع المستندات --}}
+                @foreach ($field['options'] ?? $docTypes as $doc)
                     <label class="flex items-center gap-2 text-sm text-ink cursor-pointer">
                         <input type="checkbox" name="{{ $key }}[]" value="{{ $doc }}"
                             @checked(is_array($value) && in_array($doc, $value, true))
-                            class="rounded border-[#E3DFD6] text-teal-600 focus:ring-teal-500" />
-                        {{ __('messages.settings.doc_types.' . $doc) }}
+                            class="rounded border-[#E3DFD6] text-primary focus:ring-primary" />
+                        {{ isset($field['options']) ? __('messages.settings.options.days.' . $doc) : __('messages.settings.doc_types.' . $doc) }}
                     </label>
                 @endforeach
             </div>
@@ -57,8 +59,11 @@
     @else
         <div>
             <x-input-label>{{ $label }}</x-input-label>
-            <x-text-input name="{{ $key }}" type="{{ $field['type'] === 'number' ? 'number' : 'text' }}" min="0"
-                class="w-full @if ($field['type'] === 'text') bidi-ltr @endif"
+            {{-- عنصر input صريح: @if و{{ $disabled }} داخل وسم <x-text-input> كانا يمنعان تجميع المكوّن،
+                 فيصل الوسم حرفياً إلى المتصفح ولا يظهر حقل. --}}
+            <input id="sf-setting-{{ $key }}" name="{{ $key }}" type="{{ $field['type'] === 'number' ? 'number' : 'text' }}"
+                @if ($field['type'] === 'number') min="0" @endif
+                class="sf-input w-full {{ $field['type'] === 'text' ? 'bidi-ltr' : '' }}"
                 value="{{ $value === null ? '' : $value }}" {{ $disabled }} autocomplete="off" />
         </div>
     @endif

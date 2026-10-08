@@ -13,11 +13,19 @@ class OrganizationProgram extends Model
         'description',
         'is_active',
         'sort',
+        'curriculum',
+        'languages',
+        'admission_status',
+        'grades',
+        'branch_ids',
+        'description_en',
     ];
 
     protected function casts(): array
     {
         return [
+            'grades' => 'array',
+            'branch_ids' => 'array',
             'is_active' => 'boolean',
         ];
     }

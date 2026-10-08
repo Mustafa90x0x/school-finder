@@ -56,7 +56,9 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'strict' => true,
-            'engine' => null,
+            // InnoDB صراحةً: خادم افتراضه MyISAM (بعض إعدادات WAMP) يرفض فهارس أطول من 1000 بايت
+            // (خطأ 1071 في ترحيل 0012) ولا يدعم المفاتيح الأجنبية ولا المعاملات التي يعتمد عليها التطبيق.
+            'engine' => env('DB_ENGINE') ?: 'InnoDB',
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 PDO::MYSQL_ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
@@ -76,7 +78,9 @@ return [
             'prefix' => '',
             'prefix_indexes' => true,
             'strict' => true,
-            'engine' => null,
+            // InnoDB صراحةً: خادم افتراضه MyISAM (بعض إعدادات WAMP) يرفض فهارس أطول من 1000 بايت
+            // (خطأ 1071 في ترحيل 0012) ولا يدعم المفاتيح الأجنبية ولا المعاملات التي يعتمد عليها التطبيق.
+            'engine' => env('DB_ENGINE') ?: 'InnoDB',
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 PDO::MYSQL_ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],

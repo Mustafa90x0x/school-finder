@@ -29,5 +29,19 @@
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
+        <!--
+            T-1: بيئة اختبار حتمية لا تعتمد على ملف .env الشخصي للمطوّر.
+            قيم اختبارية فقط، ليست أسراراً ولا تُستعمل خارج PHPUnit.
+            force="true" يغلب أي قيمة في .env أو في بيئة نظام التشغيل.
+            كلمة المرور "password" هي ما تفترضه الاختبارات الحالية (ApiTestCase وغيرها).
+        -->
+        <env name="APP_KEY" value="base64:YyN+fLVdko0C0z4bhr9z/vXoycfo9F0yBghT7jjj8Xo=" force="true"/>
+        <env name="APP_LOCALE" value="ar" force="true"/>
+        <env name="APP_FALLBACK_LOCALE" value="en" force="true"/>
+        <env name="SF_ADMIN_EMAIL" value="admin@example.test" force="true"/>
+        <env name="SF_ADMIN_PASSWORD" value="password" force="true"/>
+        <env name="SF_ADMIN_NAME" value="مدير النظام" force="true"/>
+        <env name="SF_LIMITED_EMAIL" value="admissions@example.test" force="true"/>
+        <env name="SF_LIMITED_NAME" value="مدير القبول" force="true"/>
     </php>
 </phpunit>

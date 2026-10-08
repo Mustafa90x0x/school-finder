@@ -216,6 +216,52 @@ class OrganizationApiTest extends ApiTestCase
             ->assertJsonPath('errors.0.field', 'name');
     }
 
+    public function test_the_api_can_now_supply_every_publish_requirement_by_itself(): void
+    {
+        // C-M06-1: `description` ضمن required_fields ولم يكن له مسار
+        // كتابة، فكان لازم forceFill (كما في makePublishable) لنشر
+        // أي مؤسسة خارج الديمو. هذا يثبت أن الحقل صار يُحفظ ثم
+        // يُنشر عبر الـ API وحده: لا DB، لا seed.
+        $rival = $this->rivalTenant(['M06']);
+        $headers = $this->tokenFor($rival['user']);
+
+        $this->putJson('/api/v1/organization/profile', [
+            'name' => 'مدرسة عبر الـAPI',
+            'description' => 'وصف يُكتب من العميل',
+            'phone' => '0500000042',
+            'email' => 'api-only@example.test',
+            'address' => 'الرياض',
+            'website' => 'https://api-only.example.test',
+        ], $headers)
+            ->assertOk()
+            ->assertJsonPath('data.description', 'وصف يُكتب من العميل')
+            // ما زال ينقصه الفرع والبرنامج: النسبة تحت 100.
+            ->assertJsonPath('data.can_publish', false);
+
+        $this->postJson('/api/v1/organization/branches', ['name' => 'فرع', 'code' => 'API'], $headers)->assertCreated();
+        $this->postJson('/api/v1/organization/programs', ['name' => 'برنامج', 'stage' => 'initial'], $headers)->assertCreated();
+
+        $this->postJson('/api/v1/organization/publish', [], $headers)->assertOk();
+
+        $this->assertDatabaseHas('organizations', [
+            'id' => $rival['org']->id,
+            'description' => 'وصف يُكتب من العميل',
+            'is_published' => true,
+        ]);
+    }
+
+    public function test_an_omitted_description_is_cleared_not_kept(): void
+    {
+        // الاستبدال الكامل يشمل description أيضاً: إغفاله يمسحه،
+        // وإلا تبقى قديمة تُكسب المؤسة جاهزية بلاأساس.
+        $org = $this->primaryOrg();
+        $org->forceFill(['description' => 'وصف قديم'])->save();
+
+        $this->putJson('/api/v1/organization/profile', ['name' => 'بلا وصف'], $this->admin())->assertOk();
+
+        $this->assertNull($org->fresh()->description);
+    }
+
     /* ------------------------------------------------------------------ */
     /* الفروع: put لا flip                                                */
     /* ------------------------------------------------------------------ */

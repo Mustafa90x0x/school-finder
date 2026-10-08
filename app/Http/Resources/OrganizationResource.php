@@ -53,6 +53,10 @@ class OrganizationResource extends Resource
             'is_published' => (bool) $this->is_published,
             'published_at' => $this->iso($this->published_at),
             'published_rev' => (int) $this->published_rev,
+            // سير النشر (M06 S10): مسودة ← قيد المراجعة ← منشور. الطلب يُصفّر عند النشر.
+            'review_requested_at' => $this->iso($this->review_requested_at ?? null),
+            'review_requested_by' => $this->review_requested_by !== null ? (int) $this->review_requested_by : null,
+            'publish_state' => $this->review_requested_at ? 'in_review' : ($this->is_published ? 'published' : 'draft'),
 
             'can_publish' => $orgService->completenessPercent($this->resource) === 100,
 

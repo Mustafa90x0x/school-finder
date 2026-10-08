@@ -42,6 +42,18 @@ class ModuleCatalog
         );
     }
 
+    /** موديولات المجموعة الظاهرة في القائمة الجانبية (ما عليه 'nav' => false يُفتح من موديول أب). */
+    public static function navModulesByGroup(string $group): array
+    {
+        return array_filter(self::modulesByGroup($group), fn ($module) => ($module['nav'] ?? true) !== false);
+    }
+
+    /** الموديول الذي يُبرَز في القائمة عند فتح موديول ما. */
+    public static function navCode(?string $code): ?string
+    {
+        return $code === null ? null : (self::find($code)['nav_parent'] ?? $code);
+    }
+
     public static function name(string $code): ?string
     {
         return self::find($code)['name'] ?? null;

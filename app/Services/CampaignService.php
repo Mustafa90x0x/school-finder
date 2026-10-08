@@ -4,9 +4,11 @@ namespace App\Services;
 
 use App\Exceptions\DomainRuleViolation;
 use App\Exceptions\ErrorCode;
+use App\Models\AcademicYear;
 use App\Models\AdsCampaign;
 use App\Models\Branch;
 use App\Models\Opportunity;
+use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -61,9 +63,79 @@ class CampaignService
         return (string) config('schoolfinder.attribution.unattributed_label', 'غير منسوب');
     }
 
+    /** خطوات معالج الويب (تصميم M07 S02–S05). */
     public static function wizardSteps(): array
     {
-        return ['basics', 'audience', 'channels', 'review'];
+        return ['targeting', 'creative', 'package', 'review'];
+    }
+
+    /** @return array<string, array{objective: string, cta: string}> */
+    public static function outcomes(): array
+    {
+        return config('schoolfinder.campaigns.outcomes', []);
+    }
+
+    public static function ctas(): array
+    {
+        return config('schoolfinder.campaigns.ctas', []);
+    }
+
+    public static function stages(): array
+    {
+        return config('schoolfinder.campaigns.stages', []);
+    }
+
+    public static function curricula(): array
+    {
+        return config('schoolfinder.campaigns.curricula', []);
+    }
+
+    /**
+     * جغرافيا الاستهداف الخاصة بالمؤسسة: قائمة دولة المؤسسة من الإعدادات
+     * (schoolfinder.campaigns.geo_by_country، الدولة من منطقة المؤسسة الزمنية)
+     * + مدن فروعها النشطة أولاً (من عناوين الفروع). لا تظهر مدينة من دولة أخرى.
+     *
+     * @return array<string, array<string, array<int, string>>> المحافظة/المدينة ← المنطقة ← الأحياء
+     */
+    public static function geography(Organization|int|null $organization = null): array
+    {
+        $org = $organization instanceof Organization
+            ? $organization
+            : Organization::find($organization ?? auth()->user()?->organization_id);
+        if ($org === null) {
+            return [];
+        }
+
+        $country = self::countryOf($org);
+        $geo = $country ? (array) config('schoolfinder.campaigns.geo_by_country.'.$country, []) : [];
+
+        $addresses = Branch::where('organization_id', $org->id)->where('is_active', true)
+            ->orderBy('sort')->orderBy('id')->pluck('address')->filter()->values();
+
+        $branchCities = [];
+        foreach ($addresses as $address) {
+            $matched = collect(array_keys($geo))->first(fn ($city) => mb_strpos((string) $address, (string) $city) !== false);
+            if ($matched === null && $geo === []) {
+                // دولة بلا قائمة معدّة: المدينة هي أول جزء من عنوان الفرع («الرياض — حي …»).
+                $matched = trim((string) preg_split('/\s*[—،,\-]\s*/u', (string) $address)[0]);
+            }
+            if ($matched !== null && $matched !== '' && ! in_array($matched, $branchCities, true)) {
+                $branchCities[] = $matched;
+            }
+        }
+
+        $ordered = [];
+        foreach ($branchCities as $city) {
+            $ordered[$city] = $geo[$city] ?? [];
+        }
+
+        return $ordered + $geo;
+    }
+
+    /** رمز دولة المؤسسة (ISO-2) من منطقتها الزمنية — null إن لم تُعرف. */
+    public static function countryOf(Organization $org): ?string
+    {
+        return config('schoolfinder.campaigns.timezone_country.'.($org->timezone ?? ''));
     }
 
     public static function statusLabel(string $status): string
@@ -206,7 +278,418 @@ class CampaignService
         return $campaign->fresh();
     }
 
+    /**
+     * ما ينقص كل خطوة في معالج الويب.
+     *
+     * @return array<string, string>  مفتاح الخطوة ← اسمها
+     */
+    public function wizardMissing(AdsCampaign $campaign): array
+    {
+        $missing = [];
+        $geo = self::geography($campaign->organization_id);
+        $areaRequired = $campaign->governorate !== null && ($geo[$campaign->governorate] ?? []) !== [];
+
+        if (mb_strlen((string) $campaign->name) < 2 || blank($campaign->outcome) || blank($campaign->branch_id)
+            || blank($campaign->academic_year_id) || blank($campaign->governorate)
+            || ($areaRequired && blank($campaign->area)) || blank($campaign->stages)) {
+            $missing['targeting'] = __('messages.campaigns.steps.1');
+        }
+        if (blank($campaign->headline) || blank($campaign->body) || blank($campaign->cta)) {
+            $missing['creative'] = __('messages.campaigns.steps.2');
+        }
+        if (blank($campaign->package) || blank($campaign->start_at) || blank($campaign->end_at)
+            || ($campaign->paid_at === null && $campaign->payment_requested_at === null)) {
+            $missing['package'] = __('messages.campaigns.steps.3');
+        }
+
+        return $missing;
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* معالج الويب — حفظ كل خطوة                                             */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * الخطوة 1 — الاستهداف والنتيجة. الحفظ الأول يُنشئ المسودة.
+     * الفرع يُكتب أيضاً في target_branches، والنتيجة تُملأ منها objective (عقد /api/v1 والتقارير).
+     */
+    public function saveTargeting(User $user, ?AdsCampaign $campaign, array $data): AdsCampaign
+    {
+        $orgId = $user->organization_id;
+
+        if ($campaign !== null) {
+            $this->guardOwned($user, $campaign);
+        }
+
+        $campaign = $campaign ?? new AdsCampaign(['organization_id' => $orgId]);
+        $this->fillTargeting($user, $campaign, $data);
+        $campaign->save();
+
+        if ($campaign->wasRecentlyCreated) {
+            $this->audit->log(
+                'campaign.created',
+                'M07',
+                $campaign->getMorphClass(),
+                $campaign->id,
+                null,
+                ['name' => $campaign->name, 'objective' => $campaign->objective, 'outcome' => $campaign->outcome],
+                $user->id,
+                $orgId,
+            );
+        }
+
+        return $campaign->fresh();
+    }
+
+    /** قواعد الخطوة 1 على نسخة غير محفوظة (تعديل الاستهداف بعد الإطلاق يقارن ثم يحفظ إصداراً). */
+    public function previewTargeting(User $user, AdsCampaign $campaign, array $data): AdsCampaign
+    {
+        return $this->fillTargeting($user, $campaign, $data);
+    }
+
+    private function fillTargeting(User $user, AdsCampaign $campaign, array $data): AdsCampaign
+    {
+        $orgId = $user->organization_id;
+
+        $branchId = isset($data['branch_id']) && $data['branch_id'] !== ''
+            ? Branch::where('organization_id', $orgId)->whereKey($data['branch_id'])->value('id')
+            : null;
+        $yearId = isset($data['academic_year_id']) && $data['academic_year_id'] !== ''
+            ? AcademicYear::where('organization_id', $orgId)->whereKey($data['academic_year_id'])->value('id')
+            : null;
+
+        $geo = self::geography($orgId);
+        $governorate = array_key_exists($data['governorate'] ?? '', $geo) ? $data['governorate'] : null;
+        $area = $governorate && array_key_exists($data['area'] ?? '', $geo[$governorate]) ? $data['area'] : null;
+        $neighborhoods = $area
+            ? array_values(array_intersect($data['neighborhoods'] ?? [], $geo[$governorate][$area]))
+            : [];
+
+        // المراحل تُحفظ بترتيبها التصاعدي في المؤسسة لا بترتيب النقر.
+        $stages = array_values(array_intersect(self::stages(), $data['stages'] ?? []));
+        $curricula = array_values(array_intersect(self::curricula(), $data['curricula'] ?? []));
+
+        $outcome = array_key_exists($data['outcome'] ?? '', self::outcomes()) ? $data['outcome'] : null;
+
+        $campaign->fill([
+            'organization_id' => $orgId,
+            'name' => trim((string) $data['name']),
+            'outcome' => $outcome,
+            'objective' => $outcome ? self::outcomes()[$outcome]['objective'] : ($campaign->objective ?: 'leads'),
+            'branch_id' => $branchId,
+            'target_branches' => $branchId ? [(int) $branchId] : [],
+            'academic_year_id' => $yearId,
+            'governorate' => $governorate,
+            'area' => $area,
+            'neighborhoods' => $neighborhoods,
+            'stages' => $stages,
+            'curricula' => $curricula,
+            'created_by' => $campaign->exists ? $campaign->created_by : $user->id,
+            'status' => $campaign->status ?: 'draft',
+        ]);
+
+        // زر الإجراء يتبع النتيجة ما لم يُختر غيره في المحتوى الإبداعي.
+        if ($outcome && blank($campaign->cta)) {
+            $campaign->cta = self::outcomes()[$outcome]['cta'];
+        }
+
+        return $campaign;
+    }
+
+    /** الخطوة 2 — المحتوى الإبداعي. */
+    public function saveCreative(User $user, AdsCampaign $campaign, array $data): AdsCampaign
+    {
+        $this->guardOwned($user, $campaign);
+
+        $allowed = self::ctasFor($campaign->outcome);
+        $campaign->update([
+            'headline' => isset($data['headline']) ? trim((string) $data['headline']) : null,
+            'body' => isset($data['body']) ? trim((string) $data['body']) : null,
+            'cta' => in_array($data['cta'] ?? null, $allowed, true) ? $data['cta'] : $campaign->cta,
+            'landing_url' => filled($data['landing_url'] ?? null) ? trim((string) $data['landing_url']) : $campaign->landing_url,
+            'image_path' => $data['image_path'] ?? $campaign->image_path,
+        ]);
+
+        return $campaign->fresh();
+    }
+
+    /** الخطوة 3 — الباقة والجدولة والدفع (القنوات والميزانية والفترة والهدف). */
+    /* ------------------------------------------------------------------ */
+    /* الباقات والجدولة والدفع (تصميم M07 S04)                               */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * الباقات. السعر الأسبوعي يُضبط بـ SF_ADS_PRICE_{PRO,GROWTH,STARTER}؛ غير مضبوط = null
+     * فيظهر «[سعر الباقة]» (قرار معلّق) ولا يُحسب مبلغ ولا يُدفع.
+     */
+    public static function packages(): array
+    {
+        return collect(config('schoolfinder.campaigns.packages', []))
+            ->map(fn ($p) => ['price' => is_numeric($p['price'] ?? null) ? (float) $p['price'] : null] + $p)
+            ->all();
+    }
+
+    public static function ctasFor(?string $outcome): array
+    {
+        return config('schoolfinder.campaigns.outcome_ctas.'.$outcome, self::ctas());
+    }
+
+    public static function maxDays(): int
+    {
+        return (int) config('schoolfinder.campaigns.max_days', 7);
+    }
+
+    /** المبلغ المستحق: سعر الباقة الأسبوعي × عدد الأسابيع (المدة حتى 7 أيام = أسبوع واحد). null = سعر غير معتمد. */
+    public static function amountFor(?string $package, $start, $end): ?float
+    {
+        $price = self::packages()[$package]['price'] ?? null;
+        if ($price === null || ! $start || ! $end) {
+            return null;
+        }
+        $days = \Illuminate\Support\Carbon::parse($start)->startOfDay()->diffInDays(\Illuminate\Support\Carbon::parse($end)->startOfDay()) + 1;
+
+        return (float) $price * max(1, (int) ceil($days / 7));
+    }
+
+    /** مسار الوجهة الافتراضي داخل School Finder حسب النتيجة المطلوبة. */
+    public static function defaultLanding(AdsCampaign $campaign, ?string $orgSlug): string
+    {
+        $path = config('schoolfinder.campaigns.landing_paths.'.$campaign->outcome, 'profile');
+
+        return config('schoolfinder.campaigns.landing_host').'/'.($orgSlug ?: 'school').'/'.$path;
+    }
+
+    /**
+     * أيام «محجوزة بالكامل» لباقة: عدد الحملات المتزامنة (منشورة أو مدفوعة) بلغ سعة الباقة اليومية.
+     *
+     * @return array<int, string> تواريخ Y-m-d
+     */
+    public function bookedDays(?string $package, $from, $to, ?int $exceptId = null): array
+    {
+        $capacity = (int) (self::packages()[$package]['capacity'] ?? 0);
+        if ($capacity < 1) {
+            return [];
+        }
+
+        $from = \Illuminate\Support\Carbon::parse($from)->startOfDay();
+        $to = \Illuminate\Support\Carbon::parse($to)->startOfDay();
+
+        $others = AdsCampaign::query()
+            ->where('package', $package)
+            ->when($exceptId, fn ($q) => $q->where('id', '!=', $exceptId))
+            ->where(fn ($q) => $q->where('status', 'active')->orWhere(fn ($qq) => $qq->where('status', 'draft')->whereNotNull('paid_at')))
+            ->whereNotNull('start_at')->whereNotNull('end_at')
+            ->whereDate('start_at', '<=', $to)->whereDate('end_at', '>=', $from)
+            ->get(['start_at', 'end_at']);
+
+        $booked = [];
+        for ($d = $from->copy(); $d->lte($to); $d->addDay()) {
+            $count = $others->filter(fn ($c) => $c->start_at->lte($d) && $c->end_at->gte($d))->count();
+            if ($count >= $capacity) {
+                $booked[] = $d->format('Y-m-d');
+            }
+        }
+
+        return $booked;
+    }
+
+    /** من يملك الإذن المالي يدفع مباشرة؛ غيره يرسل الطلب للموافقة. */
+    public static function canPay(User $user): bool
+    {
+        return PermissionScopeService::canKey($user, 'm10.pay') || PermissionScopeService::can($user, 'M10', 'record');
+    }
+
+    /**
+     * حفظ الخطوة 3. «intent=draft» يحفظ الباقة والفترة فقط؛ «next» يدفع (أو يرسل طلب الموافقة المالية).
+     * بعد الدفع لا تتغير الباقة ولا الفترة من المعالج (تغيير الباقة بعد الدفع إجراء مستقل).
+     */
+    public function savePackage(User $user, AdsCampaign $campaign, array $data, bool $commit = true): AdsCampaign
+    {
+        $this->guardOwned($user, $campaign);
+
+        if ($campaign->paid_at !== null) {
+            return $campaign;
+        }
+
+        $package = array_key_exists($data['package'] ?? null, self::packages()) ? $data['package'] : null;
+        $start = $data['start_at'] ?? null;
+        $end = $data['end_at'] ?? null;
+
+        if ($commit) {
+            $errors = [];
+            if ($start && $end) {
+                $days = \Illuminate\Support\Carbon::parse($start)->diffInDays(\Illuminate\Support\Carbon::parse($end)) + 1;
+                if ($days > self::maxDays()) {
+                    $errors['end_at'] = __('messages.campaigns.package.too_long', ['days' => self::maxDays()]);
+                }
+                if ($package && ($booked = $this->bookedDays($package, $start, $end, $campaign->id)) !== []) {
+                    $errors['start_at'] = __('messages.campaigns.package.booked_in_range', ['dates' => implode('، ', $booked)]);
+                }
+            }
+            if ($package && (self::packages()[$package]['price'] ?? null) === null) {
+                $errors['package'] = __('messages.campaigns.package.price_pending');
+            }
+            if ($errors !== []) {
+                throw ValidationException::withMessages($errors);
+            }
+        }
+
+        $amount = self::amountFor($package, $start, $end);
+
+        $campaign->update([
+            'package' => $package,
+            'start_at' => $start,
+            'end_at' => $end,
+            // الحقول القديمة لعقد /api/v1 والتقارير: القناة «School Finder» والميزانية = المبلغ المستحق.
+            'channels' => $package ? ['schoolfinder'] : $campaign->channels,
+            'budget' => $amount ?? $campaign->budget,
+            'currency' => $amount !== null ? 'EGP' : $campaign->currency,
+            'payment_method_id' => $data['payment_method_id'] ?? $campaign->payment_method_id,
+        ]);
+
+        if (! $commit) {
+            return $campaign->fresh();
+        }
+
+        if (self::canPay($user) && filled($data['payment_method_id'] ?? null)) {
+            // صاحب الإذن المالي: خصم عبر بوابة الدفع إن كانت متصلة، وإلا فاتورة غير مدفوعة
+            // تُعلَّم مدفوعة من «الاشتراك والفوترة» عند التحصيل (لا يُدّعى خصم بلا بوابة).
+            app(\App\Services\Ads\CampaignOpsService::class)->settlePackage(
+                $user, $campaign, (string) $package, (float) $amount, (int) $data['payment_method_id'],
+            );
+        } else {
+            $campaign->update(['payment_requested_at' => now(), 'payment_requested_by' => $user->id]);
+
+            $this->audit->log('campaign.payment_requested', 'M07', $campaign->getMorphClass(), $campaign->id, null,
+                ['package' => $package, 'amount' => $amount], $user->id, $user->organization_id);
+        }
+
+        return $campaign->fresh();
+    }
+
+    /**
+     * صورة الإعلان (الخطوة 2): JPG/PNG بنسبة 1.91:1 (±tolerance) تُحفظ على القرص الخاص
+     * وتُقدَّم لأعضاء المؤسسة فقط. تُستبدل الصورة القديمة إن وُجدت.
+     *
+     * @throws ValidationException عند مخالفة النسبة
+     */
+    public function storeImage(User $user, AdsCampaign $campaign, \Illuminate\Http\UploadedFile $file): AdsCampaign
+    {
+        $this->guardOwned($user, $campaign);
+
+        [$w, $h] = @getimagesize($file->getRealPath()) ?: [0, 0];
+        $cfg = config('schoolfinder.campaigns.image');
+        if ($h < 1 || abs(($w / $h) - $cfg['ratio']) > $cfg['tolerance']) {
+            throw ValidationException::withMessages(['image' => __('messages.campaigns.creative.image_ratio')]);
+        }
+
+        $path = $file->storeAs('campaigns/'.$campaign->organization_id, \Illuminate\Support\Str::random(32).'.'.$file->extension(), 'local');
+        $this->deleteImageFile($campaign);
+        $campaign->update(['image_path' => $path]);
+
+        return $campaign->fresh();
+    }
+
+    public function removeImage(User $user, AdsCampaign $campaign): AdsCampaign
+    {
+        $this->guardOwned($user, $campaign);
+        $this->deleteImageFile($campaign);
+        $campaign->update(['image_path' => null]);
+
+        return $campaign->fresh();
+    }
+
+    private function deleteImageFile(AdsCampaign $campaign): void
+    {
+        if ($campaign->image_path) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($campaign->image_path);
+        }
+    }
+
+    private function nextAdsInvoiceNumber(int $organizationId): string
+    {
+        do {
+            $number = 'ADS-'.now()->format('Y').'-'.strtoupper(\Illuminate\Support\Str::random(6));
+        } while (\App\Models\Invoice::where('organization_id', $organizationId)->where('number', $number)->exists());
+
+        return $number;
+    }
+
+    /**
+     * شروط الإطلاق (الخطوة 4): اسم صالح · الفرع متاح · المسار المقصود مفعّل · دفع الباقة.
+     *
+     * @return array<string, bool>
+     */
+    public function launchChecks(AdsCampaign $campaign): array
+    {
+        // فاتورة الباقة قد تكون عُلِّمت مدفوعة في M10 منذ آخر قراءة.
+        $campaign = app(\App\Services\Ads\CampaignOpsService::class)->syncPayment($campaign);
+        $org = $campaign->organization ?? \App\Models\Organization::find($campaign->organization_id);
+
+        return [
+            'name' => mb_strlen(trim((string) $campaign->name)) >= 2,
+            'stage_branch' => filled($campaign->stages) && (bool) $campaign->branch?->is_active,
+            'path' => $this->pathEnabled($campaign, $org),
+            'payment' => $campaign->paid_at !== null,
+        ];
+    }
+
+    public function pathEnabled(AdsCampaign $campaign, $org): bool
+    {
+        return match ($campaign->outcome) {
+            'visit' => VisitService::workDays($org) !== [] && (bool) $campaign->branch?->is_active,
+            'inquiry' => in_array(true, CommsService::enabledChannelsFor($campaign->organization_id), true),
+            default => filled($campaign->outcome),
+        };
+    }
+
     /** الخطوات المكتملة قبل الإطلاق. */
+    /**
+     * حالة خطوات معالج الإنشاء الأربع لمسودة (أو لحملة لم تُنشأ بعد).
+     *
+     * الخطوة «مكتملة» إذا حُفظت بياناتها المطلوبة. وهي «متاحة» إذا اكتملت كل الخطوات قبلها:
+     * لا يُفتح «الجمهور» قبل حفظ «الأساسيات» لأن الحفظ الأول هو ما يُنشئ المسودة،
+     * ولا «المراجعة» قبل اكتمال الثلاث لأنها لا تراجع شيئاً ناقصاً.
+     *
+     * @return array<int, array{key: string, done: bool, reachable: bool}>
+     */
+    public function stepStates(?AdsCampaign $campaign): array
+    {
+        $missing = $campaign === null
+            ? ['targeting' => true, 'creative' => true, 'package' => true]
+            : $this->wizardMissing($campaign);
+
+        $states = [];
+        $previousDone = true;
+
+        foreach (self::wizardSteps() as $index => $key) {
+            $step = $index + 1;
+            $done = $key === 'review' ? false : ! array_key_exists($key, $missing);
+
+            $states[$step] = [
+                'key' => $key,
+                'done' => $done,
+                'reachable' => $step === 1 || ($campaign !== null && $previousDone),
+            ];
+
+            $previousDone = $previousDone && $done;
+        }
+
+        return $states;
+    }
+
+    /** أول خطوة غير مكتملة — حيث يُستأنف إكمال المسودة. */
+    public function nextStep(?AdsCampaign $campaign): int
+    {
+        foreach ($this->stepStates($campaign) as $step => $state) {
+            if (! $state['done']) {
+                return $step;
+            }
+        }
+
+        return count(self::wizardSteps());
+    }
+
     public function missingForLaunch(AdsCampaign $campaign): array
     {
         $missing = [];
@@ -214,7 +697,10 @@ class CampaignService
         if (blank($campaign->name) || blank($campaign->objective)) {
             $missing['basics'] = __('messages.campaigns.step_basics');
         }
-        if (blank($campaign->target_grades) || blank($campaign->target_branches)) {
+        // الجمهور مكتمل بإحدى الصيغتين: مراحل + فرع من معالج الويب، أو صفوف + فروع من /api/v1.
+        $webAudience = filled($campaign->stages) && filled($campaign->branch_id);
+        $apiAudience = filled($campaign->target_grades) && filled($campaign->target_branches);
+        if (! $webAudience && ! $apiAudience) {
             $missing['audience'] = __('messages.campaigns.step_audience');
         }
         if (blank($campaign->channels)) {
@@ -247,6 +733,18 @@ class CampaignService
                 ErrorCode::CAMPAIGN_LAUNCH_INCOMPLETE,
                 ['launch' => __('messages.campaigns.launch_incomplete').' — '.implode('، ', array_values($missing))],
             );
+        }
+
+        // حملة المعالج (لها نتيجة مطلوبة) تخضع لشروط الإطلاق الأربعة (الخطوة 4) في الويب و/api/v1 سواء.
+        if (filled($campaign->outcome)) {
+            $failed = array_keys(array_filter($this->launchChecks($campaign), fn ($ok) => ! $ok));
+            if ($failed !== []) {
+                throw DomainRuleViolation::make(
+                    ErrorCode::CAMPAIGN_LAUNCH_INCOMPLETE,
+                    ['launch' => __('messages.campaigns.launch_incomplete').' — '
+                        .implode('، ', array_map(fn ($k) => __('messages.campaigns.review.checks.'.$k), $failed))],
+                );
+            }
         }
 
         return $this->transition($user, $campaign, 'active', 'campaign.launched', ['draft' => 'active']);

@@ -10,6 +10,25 @@ return [
 
     'errors' => [
 
+        /* M02 — Phase 2 */
+        'invalid_stage_transition' => 'The opportunity cannot move to this stage from its current stage.',
+        'opportunity_closed' => 'The opportunity is closed; reopen it first.',
+        'opportunity_not_closed' => 'The opportunity is not closed.',
+        'close_reason_required' => 'Closing an opportunity requires a written reason.',
+        'opportunity_has_open_tasks' => 'The opportunity has open tasks; complete or cancel them first.',
+        'ready_requires_academic_year' => 'Marking ready requires an academic year.',
+        'ready_requirements_missing' => 'Marking ready requires the missing data to be completed.',
+        'application_requires_ready' => 'Starting an application from the opportunity requires the "Ready to apply" stage.',
+        'already_assigned' => 'The record is already assigned to another member.',
+        'opportunity_unassigned' => 'A task cannot be created on an unassigned opportunity.',
+        'inquiry_assignment_required' => 'Assign the inquiry first; a reply is recorded under its author.',
+        'inquiry_reply_required' => 'An inquiry cannot be closed without a delivered recorded reply.',
+        'invalid_inquiry_transition' => 'The current inquiry state does not allow this action.',
+        'task_result_required' => 'Completing a task requires a written result.',
+        'task_postpone_reason_required' => 'Postponing a task requires a reason.',
+        'task_cancel_reason_required' => 'Cancelling a task requires a reason.',
+        'invalid_task_transition' => 'The current task state does not allow this action.',
+
         /* Generic */
         'validation_failed' => 'The submitted data is invalid.',
         'business_conflict' => 'The request conflicts with the current state of the data.',
@@ -64,6 +83,8 @@ return [
         'plan_protected' => 'This is a system plan and cannot be edited or deleted.',
         'plan_inactive' => 'This plan is no longer available.',
         'plan_key_exists' => 'A plan with this key already exists.',
+        'no_active_subscription' => 'There is no active subscription to cancel.',
+        'approval_not_present' => 'The template is not approved, so there is no approval to revoke.',
 
         /* Field errors */
         'required' => 'This field is required.',

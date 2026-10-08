@@ -17,6 +17,7 @@ class CommChannel extends Model
         'is_required',
         'configured_at',
         'adapter',
+        'sender',
         'notes',
     ];
 

@@ -16,6 +16,7 @@ use App\Models\Capacity;
 use App\Models\Fee;
 use App\Services\AuditLogService;
 use App\Services\SeatService;
+use App\Services\SubscriptionLimitWarning;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -45,6 +46,7 @@ class SeatController extends ApiController
     public function __construct(
         private readonly SeatService $seats,
         private readonly AuditLogService $audit,
+        private readonly SubscriptionLimitWarning $limits,
     ) {}
 
     /**
@@ -209,6 +211,7 @@ class SeatController extends ApiController
             ApplicationResource::make(
                 $application->load(['branch', 'academicYear', 'decisionMaker']),
             ),
+            meta: $this->limits->metaFor($request->user(), 'seats'),
         );
     }
 

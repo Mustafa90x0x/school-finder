@@ -1,6 +1,13 @@
 @php
 $moduleData = \App\Support\ModuleCatalog::find('M11');
 $moduleName = __('messages.module.M11');
+
+// S01…S11 ثم S12 «جاهزية التشغيل» — تُبنى قبل الرأس لأن التبويبات تحت العنوان.
+$settingsTabs = [];
+foreach ($schema as $g => $_fields) {
+    $settingsTabs[] = ['key' => $g, 'label' => __('messages.settings.tabs.' . $g), 'count' => $tabCounts[$g], 'url' => route('settings.index', ['tab' => $g])];
+}
+$settingsTabs[] = ['key' => 'readiness', 'label' => __('messages.settings.tabs.readiness'), 'count' => $totals['readiness_done'], 'url' => route('settings.index', ['tab' => 'readiness'])];
 @endphp
 
 <x-app-layout
@@ -16,9 +23,9 @@ $moduleName = __('messages.module.M11');
             :title="$moduleName"
             :subtitle="__('messages.settings.subtitle')"
         >
-            <x-slot name="actions">
-                <span class="sf-badge badge-gray hidden sm:inline-flex"><span class="bidi-ltr">M11</span></span>
-                <span class="hidden md:inline text-[11px] text-muted">{{ $moduleData['screens'] }} {{ __('messages.module.code') }}</span>
+            <x-slot name="tabs">
+                {{-- شريط التبويب المركزي (13 تبويباً). s02 القديم = قنوات التواصل (تبويب M12). --}}
+                @include('settings._tabbar', ['active' => $tab === 'readiness' ? 'readiness' : 'comms'])
             </x-slot>
         </x-page-header>
     </x-slot>
@@ -35,19 +42,6 @@ $moduleName = __('messages.module.M11');
         @if (! $canManage)
             <div class="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-sm text-blue-700">{{ __('messages.settings.view_only_hint') }}</div>
         @endif
-
-        @php
-            $settingsTabs = [];
-            foreach ($schema as $g => $_fields) {
-                $settingsTabs[] = ['key' => $g, 'label' => __('messages.settings.tabs.' . $g), 'count' => $tabCounts[$g], 'url' => route('settings.index', ['tab' => $g])];
-            }
-            $settingsTabs[] = ['key' => 'readiness', 'label' => __('messages.settings.tabs.readiness'), 'count' => $totals['readiness_done'], 'url' => route('settings.index', ['tab' => 'readiness'])];
-        @endphp
-
-        <x-tabs
-            :items="$settingsTabs"
-            :active="$tab"
-        />
 
         @if ($tab === 'readiness')
             @include('settings.tabs.readiness')

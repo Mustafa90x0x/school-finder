@@ -7,6 +7,7 @@ use App\Http\Resources\VisitResource;
 use App\Models\Opportunity;
 use App\Models\User;
 use App\Models\Visit;
+use App\Services\SubscriptionLimitWarning;
 use App\Services\VisitService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -27,7 +28,10 @@ class VisitController extends ApiController
 {
     private const TABS = ['today', 'upcoming', 'past', 'cancelled'];
 
-    public function __construct(private readonly VisitService $visits) {}
+    public function __construct(
+        private readonly VisitService $visits,
+        private readonly SubscriptionLimitWarning $limits,
+    ) {}
 
     /**
      * GET /visits
@@ -74,6 +78,7 @@ class VisitController extends ApiController
         $data = $request->validate([
             'opportunity_id' => ['required', 'integer'],
             'scheduled_at' => ['required', 'date'],
+            'type' => ['nullable', Rule::in(VisitService::types())],
             'duration_minutes' => ['nullable', 'integer', 'min:5', 'max:480'],
             'location' => ['nullable', 'string', 'max:120'],
             'responsible_id' => ['nullable', 'integer', $this->orgUserRule($request)],
@@ -89,6 +94,7 @@ class VisitController extends ApiController
 
         return ApiEnvelope::created(
             VisitResource::make($visit->load(['opportunity', 'branch', 'responsible'])),
+            meta: $this->limits->metaFor($request->user(), 'visits'),
         );
     }
 
@@ -103,7 +109,8 @@ class VisitController extends ApiController
 
         return ApiEnvelope::item(
             VisitResource::make($visit)->resolve($request),
-            ['can_complete' => ! VisitService::statusIsTerminal((string) $visit->status),
+            ['can_confirm' => $visit->status === 'scheduled' && $visit->confirmed_at === null,
+                'can_complete' => ! VisitService::statusIsTerminal((string) $visit->status),
                 'can_cancel' => ! VisitService::statusIsTerminal((string) $visit->status)],
         );
     }
@@ -125,6 +132,24 @@ class VisitController extends ApiController
         ]);
 
         $visit = $this->visits->complete($request->user(), $visit, $data);
+
+        return ApiEnvelope::item(
+            VisitResource::make($visit->load(['opportunity', 'branch', 'responsible'])),
+        );
+    }
+
+    /**
+     * PATCH /visits/{id}/confirm
+     *
+     * تأكيد موعد محجوز (حالة العرض «مؤكدة»). بلا جسم: التأكيد حدث
+     * واحد لا يتكرر، ويرفض على موعد مكتمل أو ملغى أو مؤكد سلفاً (409).
+     */
+    public function confirm(Request $request, int $id): JsonResponse
+    {
+        $visit = $this->findVisit($request, $id);
+        $this->assertLevel($request, 'M03');
+
+        $visit = $this->visits->confirm($request->user(), $visit);
 
         return ApiEnvelope::item(
             VisitResource::make($visit->load(['opportunity', 'branch', 'responsible'])),
@@ -168,6 +193,10 @@ class VisitController extends ApiController
                     'color' => $meta['color'] ?? 'gray',
                     'is_terminal' => (bool) ($meta['terminal'] ?? false),
                 ])->values()->all(),
+            'types' => collect(VisitService::types())
+                ->map(fn (string $key) => ['key' => $key, 'label' => __('messages.visits.types.'.$key)])->values()->all(),
+            'display_statuses' => collect(VisitService::displayStatuses())
+                ->map(fn (string $key) => ['key' => $key, 'label' => __('messages.visits.display.'.$key), 'color' => config('schoolfinder.visit.display_statuses.'.$key, 'gray')])->values()->all(),
             'results' => collect(VisitService::validResults())
                 ->map(fn (string $key) => [
                     'key' => $key,

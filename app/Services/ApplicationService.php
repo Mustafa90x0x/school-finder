@@ -55,6 +55,82 @@ class ApplicationService
         return array_keys(self::statuses());
     }
 
+    /* ------------------------------------------------------------------ */
+    /* أعمدة القائمة المشتقة (تصميم M04 S01)                                  */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * المستندات المطلوبة الناقصة أو المرفوضة — تتوقع تحميل علاقة documents.
+     *
+     * @return \Illuminate\Support\Collection<int, \App\Models\ApplicationDocument>
+     */
+    public static function missingDocuments(Application $a)
+    {
+        return $a->documents->filter(fn ($d) => $d->required && in_array($d->status, ['missing', 'rejected'], true))->values();
+    }
+
+    /**
+     * حالة القائمة المشتقة من حالة الطلب ومستنداته وقراره وتسجيله:
+     * المعالجة · الخطوة التالية · القرار · التسجيل · النواقص.
+     * تتوقع تحميل العلاقتين documents وinterviews.
+     *
+     * @return array{processing: array{key: string, label: string, color: string}, next: string|null, decision: array{label: string, color: string}|null, enrollment: array{label: string, color: string}|null, missing: array{label: string, color: string}|null}
+     */
+    public static function listState(Application $a): array
+    {
+        $t = fn (string $k, array $r = []) => __('messages.applications.list.'.$k, $r);
+        $missing = self::missingDocuments($a);
+        $inReview = in_array($a->status, ['submitted', 'docs_review'], true);
+        $accepted = $a->decision_type === 'accept';
+
+        $processing = match (true) {
+            $a->status === 'draft' => ['key' => 'draft', 'color' => 'gray'],
+            $a->status === 'withdrawn' => ['key' => 'withdrawn', 'color' => 'gray'],
+            $inReview && $missing->isNotEmpty() => ['key' => 'needs_completion', 'color' => 'amber'],
+            $inReview => ['key' => 'in_review', 'color' => 'blue'],
+            default => ['key' => 'processed', 'color' => 'teal'],
+        };
+        $processing['label'] = $t('p_'.$processing['key']);
+
+        $hasUpcomingInterview = $a->interviews->contains(fn ($i) => $i->result === 'pending' && $i->scheduled_at?->isFuture());
+        $next = match (true) {
+            $a->status === 'draft' => $t('n_draft'),
+            $inReview && $missing->isNotEmpty() => $t('n_guardian'),
+            $inReview => $t('n_docs'),
+            $a->status === 'evaluation' => $t('n_evaluation'),
+            $a->status === 'interview' && ! $hasUpcomingInterview => $t('n_schedule_interview'),
+            $a->status === 'interview' => $t('n_interview'),
+            $a->status === 'decision' && $a->decision_type === null => $t('n_decision'),
+            $a->status === 'decision' && $accepted => $t('n_enrollment'),
+            $a->status === 'decision' && $a->decision_type === 'waitlist' => $t('n_seat'),
+            default => null,
+        };
+
+        $decision = match (true) {
+            $a->decision_type === 'accept' => ['label' => $t('d_accept'), 'color' => 'green'],
+            $a->decision_type === 'waitlist' => ['label' => $t('d_waitlist'), 'color' => 'gray'],
+            $a->decision_type === 'reject' => ['label' => $t('d_reject'), 'color' => 'red'],
+            $a->status === 'decision' => ['label' => $t('d_pending'), 'color' => 'gray'],
+            default => null,
+        };
+
+        $enrollment = match (true) {
+            $a->status === 'enrolled' => ['label' => $t('e_enrolled'), 'color' => 'green'],
+            $accepted && $a->seat_hold_until !== null => ['label' => $t('e_in_progress'), 'color' => 'amber'],
+            $accepted || $a->decision_type === 'waitlist' => ['label' => $t('e_not_started'), 'color' => 'gray'],
+            default => null,
+        };
+
+        $missingCell = match (true) {
+            $a->status === 'withdrawn' => null,
+            $missing->isEmpty() => ['label' => $t('m_none'), 'color' => 'muted'],
+            $missing->count() === 1 => ['label' => $missing->first()->name, 'color' => 'amber'],
+            default => ['label' => trans_choice('messages.applications.list.m_count', $missing->count(), ['count' => $missing->count()]), 'color' => 'red'],
+        };
+
+        return ['processing' => $processing, 'next' => $next, 'decision' => $decision, 'enrollment' => $enrollment, 'missing' => $missingCell];
+    }
+
     /** الحالات النهائية (لا تُحسب في العدادات النشطة). */
     public static function terminalStatuses(): array
     {
@@ -146,21 +222,25 @@ class ApplicationService
             ]);
         }
 
+        // النموذج الموحد (11 حقلاً): ما أرسله النموذج يُعتمد، وما لم يُرسَل يُجلب من ملف العميل.
+        // نداء الـ API يرسل الفرصة والعام فقط، فيبقى سلوكه كما كان.
+        $pick = fn (string $key) => array_key_exists($key, $data) ? $data[$key] : $opportunity->{$key};
+
         $application = Application::create([
             'organization_id' => $user->organization_id,
             'opportunity_id' => $opportunity->id,
             'academic_year_id' => $yearId,
-            'branch_id' => $opportunity->branch_id,
+            'branch_id' => $pick('branch_id'),
             'status' => 'draft',
-            'grade' => $opportunity->grade,
-            'first_name' => $opportunity->first_name,
-            'last_name' => $opportunity->last_name,
-            'english_name' => $opportunity->english_name,
-            'birth_date' => $opportunity->birth_date,
-            'phone' => $opportunity->phone,
-            'email' => $opportunity->email,
-            'guardian_name' => $opportunity->guardian_name,
-            'guardian_relation' => $opportunity->guardian_relation,
+            'grade' => $pick('grade'),
+            'first_name' => $pick('first_name'),
+            'last_name' => $pick('last_name'),
+            'english_name' => $pick('english_name'),
+            'birth_date' => $pick('birth_date'),
+            'phone' => $pick('phone'),
+            'email' => $pick('email'),
+            'guardian_name' => $pick('guardian_name'),
+            'guardian_relation' => $pick('guardian_relation'),
             'assigned_to' => $user->id,
             'last_activity_at' => now(),
         ]);
@@ -180,6 +260,10 @@ class ApplicationService
                 'status' => $application->status,
             ]
         );
+
+        // C-1 (Phase 2): «تم التحويل للتقديم» = إنشاء طلب فعليّ، لا غير.
+        // النتيجة (مفتوحة/مغلقة) لا تُمسّ، ولا تُغلق مهام المتابعة تلقائياً.
+        app(OpportunityService::class)->markConverted($user, $opportunity, $application);
 
         return $application;
     }
@@ -289,8 +373,21 @@ class ApplicationService
             'seat_hold_until' => $decision === 'accept'
                 ? now()->addDays($this->seatHoldDays($application))
                 : null,
+            // M04 (ص 19/23): بداية الحجز وتاريخه.
+            'hold_started_at' => $decision === 'accept' ? now() : $application->hold_started_at,
+            'hold_released_at' => $decision === 'accept' ? null : $application->hold_released_at,
             'last_activity_at' => now(),
         ]);
+
+        // M04 (ص 19/22): كل قرار إصدار محفوظ بسببه وتاريخه ومصدره — لا يمحو ما قبله.
+        \App\Models\ApplicationDecision::appendVersion(
+            $application,
+            $decision,
+            isset($data['reason']) && is_string($data['reason']) ? $data['reason'] : null,
+            $user->id,
+            isset($data['source']) && is_string($data['source']) ? $data['source'] : 'legacy',
+            $decision === 'accept' ? $application->seat_hold_until : null,
+        );
 
         $this->audit->log(
             'application.decision',

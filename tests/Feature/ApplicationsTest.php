@@ -254,7 +254,8 @@ class ApplicationsTest extends TestCase
         $this->actingAs($this->superAdmin())
             ->get(route('leads.show', ['opportunity' => $lead, 'tab' => 'application']))
             ->assertOk()
-            ->assertSee(__('messages.applications.start_application'));
+            ->assertSee(__('messages.applications.form.title'))
+            ->assertSee(__('messages.applications.form.lock'));
 
         $this->post(route('applications.store'), [
             'opportunity_id' => $lead->id,

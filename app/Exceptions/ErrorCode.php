@@ -209,9 +209,80 @@ final class ErrorCode
      */
     public const PLAN_KEY_EXISTS = 'plan_key_exists';
 
+    /**
+     * لا اشتراك حيّ لإلغائه.
+     *
+     * كود مستقل عن ALREADY_SUBSCRIBED: ذاك يمنع الاشتراك الثاني،
+     * وهذا يمنع إلغاءً بلا هدف. رفع الإلغاء على صفّ منتهٍ صامتُ
+     * الردّ يوهم المرسل بأنه أوقف شيئاً قائماً.
+     */
+    public const NO_ACTIVE_SUBSCRIPTION = 'no_active_subscription';
+
+    /**
+     * القالب غير معتمد، فليس ثمّة اعتمادٌ يُسحب.
+     *
+     * ليس IMMUTABLE_STATE: القالب نفسه قابل للتعديل دائماً،
+     * والاعتماد له رجعة واحدة سُمّيت. الردّ 200 هنا يجعل زرّ
+     * «سحب الاعتماد» يبدو أنه نجح وهو لم يغيّر شيئاً.
+     */
+    public const APPROVAL_NOT_PRESENT = 'approval_not_present';
+
     /* ---------------------------------------------------------------- */
     /* أخطاء الحقول (P1.3) — من قواعد التحقق المضمّنة */
     /* ---------------------------------------------------------------- */
+
+    /* M02 — Phase 2 (docs/PHASE_2_M02_IMPLEMENTATION.md §10). كل كود يقابل قاعدة مطبّقة في خدمة. */
+
+    /** تغيير مرحلة CRM غير مسموح (للخلف، أو إلى ready/converted يدوياً، أو من converted). */
+    public const INVALID_STAGE_TRANSITION = 'invalid_stage_transition';
+
+    /** إجراء يتطلب فرصة مفتوحة على فرصة مغلقة. */
+    public const OPPORTUNITY_CLOSED = 'opportunity_closed';
+
+    /** إعادة فتح فرصة غير مغلقة. */
+    public const OPPORTUNITY_NOT_CLOSED = 'opportunity_not_closed';
+
+    /** الإغلاق يتطلب سبباً مكتوباً. */
+    public const CLOSE_REASON_REQUIRED = 'close_reason_required';
+
+    /** لا تُغلق فرصة ولا يُلغى إسنادها وعليها مهام مفتوحة. */
+    public const OPPORTUNITY_HAS_OPEN_TASKS = 'opportunity_has_open_tasks';
+
+    /** «جاهز للتقديم» يتطلب عاماً دراسياً. */
+    public const READY_REQUIRES_ACADEMIC_YEAR = 'ready_requires_academic_year';
+
+    /** «جاهز للتقديم» يتطلب بيانات ناقصة أخرى (الصف). */
+    public const READY_REQUIREMENTS_MISSING = 'ready_requirements_missing';
+
+    /** «بدء طلب» من M02 يتطلب مرحلة «جاهز للتقديم» (PDF ص 4 و9) — إجراء M02 وحده؛ ApplicationService لم تتغير. */
+    public const APPLICATION_REQUIRES_READY = 'application_requires_ready';
+
+    /** «إسناد لي» على فرصة أو استفسار مُسند لغيرك. */
+    public const ALREADY_ASSIGNED = 'already_assigned';
+
+    /** مهمة على فرصة غير مُسندة — مسؤول المهمة هو مسؤول فرصتها. */
+    public const OPPORTUNITY_UNASSIGNED = 'opportunity_unassigned';
+
+    /** تسجيل رد على استفسار غير مُسند. */
+    public const INQUIRY_ASSIGNMENT_REQUIRED = 'inquiry_assignment_required';
+
+    /** إغلاق استفسار بلا رد مسجَّل لم يفشل تسليمه. */
+    public const INQUIRY_REPLY_REQUIRED = 'inquiry_reply_required';
+
+    /** انتقال حالة معالجة استفسار غير مسموح. */
+    public const INVALID_INQUIRY_TRANSITION = 'invalid_inquiry_transition';
+
+    /** إتمام مهمة بلا نتيجة مكتوبة. */
+    public const TASK_RESULT_REQUIRED = 'task_result_required';
+
+    /** تأجيل مهمة بلا سبب. */
+    public const TASK_POSTPONE_REASON_REQUIRED = 'task_postpone_reason_required';
+
+    /** إلغاء مهمة بلا سبب. */
+    public const TASK_CANCEL_REASON_REQUIRED = 'task_cancel_reason_required';
+
+    /** انتقال حالة مهمة غير مسموح (مثلاً: إجراء على منجزة أو ملغاة). */
+    public const INVALID_TASK_TRANSITION = 'invalid_task_transition';
 
     public const REQUIRED = 'required';
 
@@ -273,16 +344,33 @@ final class ErrorCode
         self::PLAN_PROTECTED,
         self::PLAN_INACTIVE,
         self::PLAN_KEY_EXISTS,
+        self::NO_ACTIVE_SUBSCRIPTION,
+        self::APPROVAL_NOT_PRESENT,
+        self::INVALID_STAGE_TRANSITION,
+        self::OPPORTUNITY_CLOSED,
+        self::OPPORTUNITY_NOT_CLOSED,
+        self::OPPORTUNITY_HAS_OPEN_TASKS,
+        self::READY_REQUIRES_ACADEMIC_YEAR,
+        self::READY_REQUIREMENTS_MISSING,
+        self::APPLICATION_REQUIRES_READY,
+        self::ALREADY_ASSIGNED,
+        self::OPPORTUNITY_UNASSIGNED,
+        self::INQUIRY_ASSIGNMENT_REQUIRED,
+        self::INQUIRY_REPLY_REQUIRED,
+        self::INVALID_INQUIRY_TRANSITION,
+        self::INVALID_TASK_TRANSITION,
     ];
 
     /**
      * خريطة بادئة نص قاعدة التحقق ⇒ كود ثابت.
      *
-     * تعتمد على شكل نص قاعدة التحقق بالإنجليزية كما تنتجها Laravel؛
-     * إن تغيّرت لغة التحقق مرّرت هذه الخريطة تحتاج تحديثاً.
+     * تعتمد على شكل نص قاعدة التحقق كما تنتجها Laravel (الإنجليزية) أو lang/ar/validation.php؛
+     * أي تعديل لصياغة in/exists في الملف العربي يحتاج تحديث البادئة العربية هنا.
      */
     public const RULE_PREFIX_MAP = [
         'The selected' => self::INVALID_REFERENCE,
+        // lang/ar/validation.php: in / exists / not_in تبدأ كلها بهذه العبارة — الكود نفسه بالعربية.
+        'القيمة المختارة' => self::INVALID_REFERENCE,
         'The provided' => self::INVALID_FIELD,
         'The ' => self::INVALID_FIELD,
         'This field' => self::INVALID_FIELD,

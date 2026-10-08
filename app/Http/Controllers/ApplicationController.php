@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Filters\ApplicationIndexRequest;
 use App\Models\AcademicYear;
 use App\Models\Application;
 use App\Models\ApplicationDocument;
@@ -11,6 +12,8 @@ use App\Models\Interview;
 use App\Models\Opportunity;
 use App\Models\User;
 use App\Services\ApplicationService;
+use App\Services\M04\AdmissionQueueService;
+use App\Services\M04\AdmissionState;
 use App\Services\PermissionScopeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -61,17 +64,52 @@ class ApplicationController extends Controller
     /* القائمة */
     /* ------------------------------------------------------------------ */
 
-    public function index(Request $request): View|Response
+    /**
+     * مرشحات «الحالة» في القائمة (تصميم M04 S01): حالات الطلب الفعلية،
+     * وحالات مشتقة: يحتاج استكمالًا · تنتظر تقييمًا أو مقابلة · تنتظر قرارًا · مقبولة.
+     * الحالة المشتقة لا تُخزَّن؛ تُحسب من المستندات والقرار لحظة العرض.
+     */
+    public const LIST_STATUSES = ['draft', 'submitted', 'docs_review', 'needs_completion', 'awaiting_eval', 'awaiting_decision', 'accepted', 'enrolled', 'waitlist', 'rejected', 'withdrawn'];
+
+    /** تظهر في شريط الحالات؛ البقية تحت «عروض أخرى». */
+    public const PRIMARY_STATUSES = ['draft', 'submitted', 'docs_review', 'needs_completion', 'awaiting_eval', 'awaiting_decision', 'accepted'];
+
+    public static function applyListStatus($q, string $status)
+    {
+        $missingDocs = fn ($qq) => $qq->whereHas('documents', fn ($d) => $d->where('required', true)->whereIn('status', ['missing', 'rejected']));
+
+        return match ($status) {
+            'needs_completion' => $missingDocs($q->whereIn('status', ['submitted', 'docs_review'])),
+            'awaiting_eval' => $q->whereIn('status', ['evaluation', 'interview']),
+            'awaiting_decision' => $q->where('status', 'decision')->whereNull('decision_type'),
+            'accepted' => $q->where('decision_type', 'accept'),
+            'waitlist' => $q->where('decision_type', 'waitlist'),
+            'rejected' => $q->where('decision_type', 'reject'),
+            default => $q->where('status', $status),
+        };
+    }
+
+    public function index(ApplicationIndexRequest $request): View|Response
     {
         $user = $request->user();
         $orgId = $user->organization_id;
         $branchIds = $this->scopeBranches($request);
 
-        $tab = $request->query('tab', 'all');
+        $tab = (string) $request->query('tab', 'all');
+        $activeTab = in_array($tab, ['documents', 'interviews', 'decisions', 'enrolled'], true) ? $tab : 'all';
         $search = trim((string) $request->query('search', ''));
-        $branchId = $request->query('branch');
-        $status = $request->query('status');
-        $yearId = $request->query('year');
+        $filters = [
+            'status' => $request->query('status'),
+            'stage' => $request->query('stage'),
+            'branch' => $request->query('branch'),
+            'grade' => $request->query('grade'),
+            'year' => $request->query('year'),
+            'assignee' => $request->query('assignee'),
+            'source' => $request->query('source'),
+            'type' => $request->query('type'),
+            'kind' => $request->query('kind'),
+            'assessor' => $request->query('assessor'),
+        ];
 
         $base = Application::query()
             ->where('organization_id', $orgId)
@@ -79,62 +117,164 @@ class ApplicationController extends Controller
                 return $branchIds ? $q->whereIn('branch_id', $branchIds) : $q->whereRaw('1 = 0');
             });
 
-        $active = fn ($q) => $q->whereNotIn('status', ApplicationService::terminalStatuses());
+        /*
+         * تبويبات الموديول الخمسة (لوحة التصميم ص 6، 20–23): كل الطلبات · مراجعة المستندات ·
+         * التقييم والمقابلات · القرارات · التسجيل. العدّاد على كل طابور = ما ينتظر إجراءً فيه.
+         */
+        $counts = ['all' => (clone $base)->count()] + AdmissionQueueService::tabCounts($user);
 
-        $counts = [
-            'all' => (clone $base)->count(),
-            'active' => (clone $base)->where(fn ($q) => $active($q))->count(),
-            'documents' => (clone $base)->whereIn('status', ['docs_review', 'evaluation'])->count(),
-            'interviews' => (clone $base)->where('status', 'interview')->count(),
-            'decisions' => (clone $base)->where('status', 'decision')->count(),
-            'enrolled' => (clone $base)->where('status', 'enrolled')->count(),
-            'pending_docs' => ApplicationDocument::query()
-                ->whereIn('application_id', (clone $base)->pluck('id'))
-                ->where('status', 'missing')
-                ->where('required', true)
-                ->count(),
+        $shared = [
+            'tab' => $tab,
+            'activeTab' => $activeTab,
+            'counts' => $counts,
+            'filters' => $filters,
+            'branches' => $branchIds ? Branch::whereIn('id', $branchIds)->orderBy('sort')->get() : collect(),
+            'years' => AcademicYear::where('organization_id', $orgId)->orderByDesc('sort')->get(),
+            'grades' => (clone $base)->whereNotNull('grade')->distinct()->orderBy('grade')->pluck('grade'),
+            'team' => User::where('organization_id', $orgId)->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'canExport' => PermissionScopeService::can($user, 'M04', 'export'),
+            'canWrite' => PermissionScopeService::can($user, 'M04', 'record'),
+            'canPreview' => PermissionScopeService::can($user, 'M04', 'document'),
+            'search' => $search,
         ];
 
-        $hasFilters = $search !== '' || $branchId || $status || $yearId;
-        $activeTab = in_array($tab, ['active', 'documents', 'interviews', 'decisions', 'enrolled'], true) ? $tab : 'all';
+        if ($activeTab !== 'all') {
+            return $this->queue($request, $activeTab, $shared);
+        }
 
-        $applications = (clone $base)
-            ->with(['branch', 'academicYear', 'opportunity', 'assignee'])
-            ->withCount(['documents' => fn ($q) => $q->where('required', true)->where('status', '!=', 'approved')])
+        // شريط العروض يُحسب داخل بقية المرشحات (عدا العرض نفسه).
+        $scoped = (clone $base)
             ->when($search !== '', fn ($q) => $q->where(fn ($qq) => $qq->where('first_name', 'like', '%'.$search.'%')
                 ->orWhere('last_name', 'like', '%'.$search.'%')
                 ->orWhere('phone', 'like', '%'.$search.'%')
                 ->orWhere('guardian_name', 'like', '%'.$search.'%')
             ))
-            ->when($branchId && in_array($branchId, $branchIds, true), fn ($q) => $q->where('branch_id', $branchId))
-            ->when($status && in_array($status, ApplicationService::validStatuses(), true), fn ($q) => $q->where('status', $status))
-            ->when($yearId, fn ($q) => $q->where('academic_year_id', $yearId))
-            ->when($activeTab !== 'all', fn ($q) => match ($activeTab) {
-                'active' => $active($q),
-                'documents' => $q->whereIn('status', ['docs_review', 'evaluation']),
-                'interviews' => $q->where('status', 'interview'),
-                'decisions' => $q->where('status', 'decision'),
-                'enrolled' => $q->where('status', 'enrolled'),
-                default => $q,
-            })
+            ->when($filters['branch'] && in_array((int) $filters['branch'], $branchIds, true), fn ($q) => $q->where('branch_id', $filters['branch']))
+            ->when($filters['grade'], fn ($q) => $q->where('grade', $filters['grade']))
+            ->when($filters['year'], fn ($q) => $q->where('academic_year_id', $filters['year']))
+            ->when($filters['assignee'] === 'none', fn ($q) => $q->whereNull('assigned_to'))
+            ->when($filters['assignee'] && $filters['assignee'] !== 'none', fn ($q) => $q->where('assigned_to', $filters['assignee']))
+            ->when($filters['source'], fn ($q) => $q->whereHas('opportunity', fn ($o) => $o->where('source', $filters['source'])));
+
+        $stageCounts = ['all' => (clone $scoped)->count()];
+        foreach (AdmissionState::STAGES as $key) {
+            $stageCounts[$key] = AdmissionState::applyStage(clone $scoped, $key)->count();
+        }
+
+        // ?status= القديم (روابط الرئيسية والـ API) باقٍ بجانب ?stage= الجديد.
+        $status = in_array($filters['status'], self::LIST_STATUSES, true) ? $filters['status'] : null;
+        $stage = in_array($filters['stage'], AdmissionState::STAGES, true) ? $filters['stage'] : null;
+        $hasFilters = $search !== '' || $filters['branch'] || $filters['grade'] || $filters['year'] || $filters['assignee'] || $filters['source'];
+
+        $applications = (clone $scoped)
+            ->when($status, fn ($q) => self::applyListStatus($q, $status))
+            ->when($stage, fn ($q) => AdmissionState::applyStage($q, $stage))
+            ->with(['branch', 'academicYear', 'opportunity.campaign:id,name', 'assignee', 'documents', 'interviews', 'exceptionRecords', 'organization'])
             ->orderByDesc('last_activity_at')
-            ->paginate(12)
+            ->orderByDesc('id')
+            ->paginate((int) config('m04.per_page', 6))
             ->withQueryString();
 
-        return view('applications.index', [
-            'tab' => $tab,
-            'activeTab' => $activeTab,
-            'counts' => $counts,
+        return view('applications.index', $shared + [
+            'stageCounts' => $stageCounts,
+            'statusCounts' => $stageCounts,
             'applications' => $applications,
-            'search' => $search,
-            'branches' => $branchIds ? Branch::whereIn('id', $branchIds)->orderBy('sort')->get() : collect(),
-            'years' => AcademicYear::where('organization_id', $orgId)->orderByDesc('sort')->get(),
-            'statuses' => ApplicationService::pipelineStatuses(),
-            'hasFilters' => $hasFilters,
-            'filterBranch' => $branchId,
-            'filterStatus' => $status,
-            'filterYear' => $yearId,
+            'filters' => $filters + ['status' => $status, 'stage' => $stage],
+            'hasFilters' => (bool) $hasFilters,
         ]);
+    }
+
+    /** طوابير M04 (ص 20–23): نفس رأس الموديول، وصفوف/عروض من AdmissionQueueService. */
+    private function queue(ApplicationIndexRequest $request, string $tab, array $shared): View
+    {
+        $user = $request->user();
+        $f = $shared['filters'];
+        $per = (int) config('m04.per_page', 6);
+        $page = max(1, (int) $request->query('page', 1));
+        $view = (string) $request->query('view', '');
+
+        $data = match ($tab) {
+            'documents' => AdmissionQueueService::documents($user, $f, $view ?: 'review', $per),
+            'interviews' => AdmissionQueueService::assessments($user, $f, $view ?: 'all', $per, $page),
+            'decisions' => AdmissionQueueService::decisions($user, $f, $view ?: 'ready', $per),
+            'enrolled' => AdmissionQueueService::enrollment($user, $f, $view ?: 'all', $per, $page),
+        };
+
+        $data['viewCounts'] = $data['counts'];
+        unset($data['counts']);
+
+        $hasFilters = (bool) ($f['branch'] || $f['grade'] || $f['assignee'] || $f['type'] || $f['kind'] || $f['assessor'] || $f['year']);
+
+        return view('applications.queues.'.$tab, $shared + $data + [
+            'hasFilters' => $hasFilters,
+            'organization' => $user->organization,
+        ]);
+    }
+
+    /** تصدير القائمة الحالية CSV (الصلاحية m04.export) بالمرشحات نفسها. */
+    public function export(ApplicationIndexRequest $request): Response
+    {
+        $user = $request->user();
+
+        if (! PermissionScopeService::can($user, 'M04', 'export')) {
+            return response()->view('errors.permission', ['module' => 'M04', 'requiredPermission' => 'm04.export'], 403);
+        }
+
+        $status = in_array($request->query('status'), self::LIST_STATUSES, true) ? $request->query('status') : null;
+
+        $stage = in_array($request->query('stage'), AdmissionState::STAGES, true) ? $request->query('stage') : null;
+        $single = $request->query('application');
+        $tab = (string) $request->query('tab', '');
+
+        $rows = Application::where('organization_id', $user->organization_id)
+            ->whereIn('branch_id', $this->scopeBranches($request))
+            ->when($status, fn ($q) => self::applyListStatus($q, $status))
+            // M04 (ص 6، 20–23): شريحة المعالجة، وتصدير صف واحد، وتصدير طابور.
+            ->when($stage, fn ($q) => AdmissionState::applyStage($q, $stage))
+            ->when($single, fn ($q) => $q->whereKey((int) $single))
+            ->when($tab === 'documents', fn ($q) => $q->whereNotIn('status', ['draft', 'withdrawn'])->whereHas('documents', fn ($d) => $d->where('status', 'submitted')))
+            ->when($tab === 'interviews', fn ($q) => $q->whereIn('status', ['evaluation', 'interview']))
+            ->when($tab === 'decisions', fn ($q) => $q->where('status', 'decision'))
+            ->when($tab === 'enrolled', fn ($q) => $q->where('decision_type', 'accept'))
+            ->with(['branch', 'academicYear', 'opportunity.campaign:id,name', 'assignee', 'documents', 'interviews'])
+            ->orderByDesc('last_activity_at')
+            ->get();
+
+        app(\App\Services\AuditLogService::class)->log(
+            'applications.exported', 'M04', null, null, null,
+            ['count' => $rows->count(), 'status' => $status, 'stage' => $stage, 'tab' => $tab ?: null, 'application' => $single ? (int) $single : null],
+            $user->id, $user->organization_id,
+        );
+
+        $cols = ['reference', 'student', 'guardian', 'source', 'grade', 'branch', 'year', 'processing', 'next', 'decision', 'enrollment', 'missing', 'assignee'];
+
+        return response()->streamDownload(function () use ($rows, $cols) {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, array_map(fn ($c) => __('messages.applications.list.col_'.$c), $cols));
+            foreach ($rows as $a) {
+                $st = ApplicationService::listState($a);
+                fputcsv($out, [
+                    $a->reference, $a->full_name, $a->guardian_name, $this->sourceLabel($a), $a->grade, $a->branch?->name, $a->academicYear?->name,
+                    $st['processing']['label'], $st['next'] ?? '', $st['decision']['label'] ?? '', $st['enrollment']['label'] ?? '', $st['missing']['label'] ?? '', $a->assignee?->name,
+                ]);
+            }
+            fclose($out);
+        }, 'applications-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /** مصدر الطلب: «إعلان · اسم الحملة» إن نُسبت الفرصة، وإلا قناة أول تواصل. */
+    public static function sourceLabel(Application $a): string
+    {
+        $o = $a->opportunity;
+        if ($o === null) {
+            return '—';
+        }
+        if ($o->campaign) {
+            return __('messages.applications.list.source_ad', ['name' => $o->campaign->name]);
+        }
+
+        return __('messages.leads.channels.'.$o->source);
     }
 
     /* ------------------------------------------------------------------ */
@@ -162,9 +302,142 @@ class ApplicationController extends Controller
 
         $application = $this->applications->createDraft($user, $data);
 
+        // بدء الطلب لا ينقل المستخدم خارج ملف العميل (ملف التسليم ص 9): يبقى في تبويب «التقديم»،
+        // ويظهر رقم الطلب هناك مع رابط اختياري لفتحه في M04.
+        return redirect()
+            ->route('leads.show', ['opportunity' => $opportunity, 'tab' => 'application'])
+            ->with('sf_toast', ['type' => 'success', 'message' => __('messages.applications.creation_success').' #'.$application->id]);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* طلب تقديم جديد من داخل M04 (زر «طلب جديد» في «كل الطلبات») */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * صفحة «طلب تقديم جديد»: النموذج الأساسي من المنصة (11 حقلًا) + الحقول التي أضافتها المؤسسة
+     * (سياسة القبول · M11 S04) + البحث عن تكرار قبل الإنشاء. ?opportunity= يفتح النموذج من ملف عميل قائم.
+     */
+    public function create(Request $request): View|Response
+    {
+        $user = $request->user();
+        $orgId = $user->organization_id;
+        $branchIds = $this->scopeBranches($request);
+
+        $opportunity = null;
+        if (filled($request->query('opportunity'))) {
+            $opportunity = Opportunity::where('organization_id', $orgId)->find((int) $request->query('opportunity'));
+            if ($opportunity && ! in_array($opportunity->branch_id, $branchIds, true)) {
+                return $this->denyRecord();
+            }
+        }
+
+        // البحث عن تكرار: ولي أمر (الاسم/الهاتف/البريد) أو طفل (الاسم).
+        $lookup = in_array($request->query('lookup'), ['guardian', 'child'], true) ? $request->query('lookup') : null;
+        $lookupQ = trim((string) $request->query('q', ''));
+        $matches = collect();
+        if ($lookup && $lookupQ !== '' && $branchIds) {
+            $like = '%'.str_replace(['%', '_'], ['\%', '\_'], $lookupQ).'%';
+            $matches = Opportunity::where('organization_id', $orgId)
+                ->whereIn('branch_id', $branchIds)
+                ->where(function ($q) use ($lookup, $like) {
+                    if ($lookup === 'guardian') {
+                        $q->where('guardian_name', 'like', $like)->orWhere('phone', 'like', $like)->orWhere('email', 'like', $like);
+                    } else {
+                        $q->where('first_name', 'like', $like)->orWhere('last_name', 'like', $like)->orWhere('english_name', 'like', $like);
+                    }
+                })
+                ->with(['branch:id,name', 'academicYear:id,name'])
+                ->orderByDesc('last_activity_at')
+                ->limit(8)
+                ->get();
+        }
+
+        return view('applications.create', [
+            'canWrite' => PermissionScopeService::can($user, 'M04', 'record'),
+            'opportunity' => $opportunity,
+            'branches' => $branchIds ? Branch::whereIn('id', $branchIds)->orderBy('sort')->get(['id', 'name']) : collect(),
+            'years' => AcademicYear::where('organization_id', $orgId)->orderByDesc('sort')->get(['id', 'name']),
+            'gradeOptions' => Opportunity::where('organization_id', $orgId)->whereNotNull('grade')->distinct()->orderBy('grade')->pluck('grade')
+                ->merge(Application::where('organization_id', $orgId)->whereNotNull('grade')->distinct()->pluck('grade'))
+                ->push($opportunity?->grade)->filter()->unique()->sort()->values(),
+            'relations' => config('schoolfinder.opportunity.relations', []),
+            'extraFields' => \App\Models\AdmissionFormField::where('organization_id', $orgId)
+                ->where(fn ($q) => $q->whereNull('branch_id')->orWhereIn('branch_id', $branchIds ?: [0]))
+                ->with('branch:id,name')->orderBy('sort')->orderBy('id')->get(),
+            'lookup' => $lookup,
+            'lookupQ' => $lookupQ,
+            'matches' => $matches,
+        ]);
+    }
+
+    /** حفظ أول مسودة من صفحة «طلب تقديم جديد» ثم فتح ملف الطلب. */
+    public function storeNew(Request $request, \App\Services\OpportunityService $opportunities): RedirectResponse|Response
+    {
+        $user = $request->user();
+        $orgId = $user->organization_id;
+        $branchIds = $this->scopeBranches($request);
+
+        if (! PermissionScopeService::can($user, 'M04', 'record')) {
+            return response()->view('errors.permission', ['module' => 'M04', 'requiredPermission' => 'm04.record'], 403);
+        }
+
+        $data = $request->validate([
+            'opportunity_id' => ['nullable', 'integer'],
+            'branch_id' => ['required', 'integer', Rule::in($branchIds)],
+            'grade' => ['required', 'string', 'max:40'],
+            'academic_year_id' => ['required', 'integer', Rule::exists('academic_years', 'id')->where('organization_id', $orgId)],
+            'first_name' => ['required', 'string', 'max:60'],
+            'last_name' => ['nullable', 'string', 'max:60'],
+            'birth_date' => ['nullable', 'date', 'before:today'],
+            'english_name' => ['nullable', 'string', 'max:80'],
+            'guardian_name' => ['required', 'string', 'max:80'],
+            'guardian_relation' => ['nullable', Rule::in(config('schoolfinder.opportunity.relations', []))],
+            'phone' => ['required', 'string', 'max:20'],
+            'email' => ['nullable', 'email', 'max:120'],
+            'extra' => ['nullable', 'array'],
+            'extra.*' => ['nullable', 'string', 'max:2000'],
+        ], [], __('messages.applications.form.attributes'));
+
+        $fields = collect($data)->except(['opportunity_id', 'extra'])->all();
+
+        // 1) ملف العميل: المختار من البحث، أو المطابق بالهاتف والاسم، وإلا يُنشأ ملف جديد مرتبط.
+        $opportunity = null;
+        if (filled($data['opportunity_id'] ?? null)) {
+            $opportunity = Opportunity::where('organization_id', $orgId)->whereIn('branch_id', $branchIds)->find($data['opportunity_id']);
+            if (! $opportunity) {
+                return back()->withErrors(['opportunity_id' => __('validation.exists', ['attribute' => __('m04.create.client_file')])])->withInput();
+            }
+        } else {
+            $opportunity = Opportunity::where('organization_id', $orgId)
+                ->whereIn('branch_id', $branchIds)
+                ->where('phone', $data['phone'])
+                ->where('first_name', $data['first_name'])
+                ->first();
+        }
+
+        if (! $opportunity) {
+            $opportunity = $opportunities->create($user, [...$fields, 'source' => 'other']);
+        }
+
+        // 2) قيم الحقول المضافة من المؤسسة تُحفظ في ملاحظات الطلب (لا يوجد جدول قيم مخصص بعد).
+        $extraFields = \App\Models\AdmissionFormField::where('organization_id', $orgId)->whereIn('id', array_keys($data['extra'] ?? []))->get()->keyBy('id');
+        $notes = collect($data['extra'] ?? [])
+            ->filter(fn ($v, $id) => filled($v) && $extraFields->has($id))
+            ->map(fn ($v, $id) => $extraFields[$id]->name.': '.$v)
+            ->implode("\n");
+
+        try {
+            $application = $this->applications->createDraft($user, ['opportunity_id' => $opportunity->id, ...$fields]);
+            if ($notes !== '') {
+                $application = $this->applications->update($user, $application, ['notes' => $notes]);
+            }
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            return back()->withErrors($e->errors())->withInput();
+        }
+
         return redirect()
             ->route('applications.show', $application)
-            ->with('sf_toast', ['type' => 'success', 'message' => __('messages.applications.creation_success').' «'.$application->full_name.'»']);
+            ->with('sf_toast', ['type' => 'success', 'message' => __('messages.applications.form.saved', ['ref' => $application->reference])]);
     }
 
     /* ------------------------------------------------------------------ */
@@ -177,24 +450,41 @@ class ApplicationController extends Controller
             return $this->denyRecord();
         }
 
-        $tab = in_array($request->query('tab', 'overview'), ['overview', 'documents', 'evaluation', 'interviews', 'decision'], true)
-            ? $request->query('tab', 'overview')
-            : 'overview';
+        // تبويبات السجل الخمسة (M04 S03): ملخص وبيانات · المستندات · التقييم والمقابلة · القرار والتسجيل · النشاط.
+        // «interviews» القديم صار جزءاً من «evaluation» — يُقبل للروابط المحفوظة.
+        $tab = (string) $request->query('tab', 'overview');
+        $tab = $tab === 'interviews' ? 'evaluation' : $tab;
+        $tab = in_array($tab, ['overview', 'documents', 'evaluation', 'decision', 'activity'], true) ? $tab : 'overview';
 
         $application->load([
             'branch',
             'academicYear',
+            'organization',
             'opportunity.branch',
             'opportunity.inquiries',
+            'opportunity.campaign:id,name',
             'assignee',
             'decisionMaker',
-            'documents',
+            'documents.versions.uploader',
             'interviews.interviewer',
+            'interviews.outcomeRecorder',
+            'interviews.outcomeApprover',
+            'decisions.decider',
+            'completionRequests.document',
+            'exceptionRecords.recorder',
         ]);
 
         $events = $this->activityEvents($application);
+        $user = $request->user();
 
         return view('applications.show', [
+            // M04 (لوحة التصميم ص 16–19): صلاحيات الأزرار ومصادر البطاقات.
+            'canWrite' => PermissionScopeService::can($user, 'M04', 'record'),
+            'canPreview' => PermissionScopeService::can($user, 'M04', 'document'),
+            'canSeats' => PermissionScopeService::canViewModule($user, 'M05'),
+            'acceptBlocked' => $this->applications->acceptBlockedByMissingInterview($application),
+            'timeline' => \App\Services\M04\ApplicationTimeline::build($application),
+            'team' => User::where('organization_id', $user->organization_id)->where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'application' => $application,
             'tab' => $tab,
             'events' => $events,
@@ -205,6 +495,24 @@ class ApplicationController extends Controller
             'interviewers' => User::where('organization_id', $request->user()->organization_id)->where('is_active', true)->orderBy('name')->get(),
         ]);
     }
+
+    /** أحداث M04 الجديدة في نشاط الطلب: الإجراء => [مفتاح النص، الأيقونة]. */
+    private const M04_EVENTS = [
+        'application.decision_revised' => ['decision_revised', 'check'],
+        'application.document_rejected' => ['document_rejected', 'document-text'],
+        'application.completion_requested' => ['completion_requested', 'document-text'],
+        'application.assigned' => ['assigned', 'user-circle'],
+        'application.exception' => ['exception', 'refresh'],
+        'assessment.result' => ['assessment_result', 'check'],
+        'assessment.attendance' => ['assessment_attendance', 'calendar'],
+        'assessment.rescheduled' => ['assessment_rescheduled', 'calendar'],
+        'assessment.approved' => ['assessment_approved', 'check'],
+        'assessment.assigned' => ['assessment_assigned', 'user-circle'],
+        'seat.hold_created' => ['hold_created', 'grid'],
+        'seat.hold_extended' => ['hold_extended', 'grid'],
+        'seat.hold_released' => ['hold_released', 'grid'],
+        'seat.registered' => ['registered', 'check-badge'],
+    ];
 
     private function activityEvents(Application $application): array
     {
@@ -246,6 +554,10 @@ class ApplicationController extends Controller
             } elseif ($log->action === 'application.updated') {
                 $title = __('messages.applications.updated_event');
                 $icon = 'edit';
+            } elseif (array_key_exists($log->action, self::M04_EVENTS)) {
+                // M04 (لوحة التصميم ص 17–19): أحداث المراجعة والتقييم والقرار والحجز.
+                [$key, $icon] = self::M04_EVENTS[$log->action];
+                $title = __('m04.activity.'.$key);
             }
 
             $events[] = [
@@ -374,7 +686,7 @@ class ApplicationController extends Controller
 
         $this->applications->scheduleInterview($request->user(), $application, $validator->validated());
 
-        return redirect()->route('applications.show', ['application' => $application, 'tab' => 'interviews'])
+        return redirect()->route('applications.show', ['application' => $application, 'tab' => 'evaluation'])
             ->with('sf_toast', ['type' => 'success', 'message' => __('messages.applications.interview_scheduled')]);
     }
 

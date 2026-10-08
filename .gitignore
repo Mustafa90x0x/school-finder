@@ -1,5 +1,5 @@
-﻿/vendor/
-/node_modules/
+﻿/vendor
+/node_modules
 /public/build/
 /public/hot
 /storage/framework/cache/*
@@ -13,6 +13,7 @@
 /storage/*.key
 /.env
 /.env.backup
+/.env.production
 /.phpunit.result.cache
 Homestead.json
 Homestead.yaml
@@ -21,3 +22,6 @@ yarn-error.log
 /.idea
 /.vscode
 /.fleet
+/public/storage
+/database/verify.sqlite
+/database/app.sqlite

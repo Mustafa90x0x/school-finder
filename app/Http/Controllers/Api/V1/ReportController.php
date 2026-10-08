@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Api\V1;
 use App\Exceptions\ApiException;
 use App\Exceptions\ErrorCode;
 use App\Http\Api\ApiEnvelope;
+use App\Http\Resources\Refs;
 use App\Models\AcademicYear;
 use App\Models\AdsCampaign;
+use App\Models\Branch;
 use App\Services\ReportService;
 use App\Support\ReportFilter;
 use Illuminate\Http\JsonResponse;
@@ -74,6 +76,81 @@ class ReportController extends ApiController
     {
         return ApiEnvelope::item([
             'tabs' => ReportService::tabs(),
+        ]);
+    }
+
+    /**
+     * GET /reports/filters — قوائم الاختيار وأبعاد كل تبويب.
+     *
+     * `index` يردّ `accepted_parameters` في `meta` لكل استجابة،
+     * وهو يفي التوثيق ويقشل بناء ورقة تصفية: الورقة تُفتح قبل
+     * أول طلب، فما من استجابة بعد لئن تقرأ منها. والفروع
+     * والسنوات والحملات لا يقرأها أي مسار تقرير آخر.
+     *
+     * الأبعاد تُنسخ من `DIMENSIONS` لا تُكتب ثانية: مصدر واحد
+     * لقائمة الأبعاد، وإلا بنى العميل ورقة تصفية لا يوافقها
+     * الخادم فيردّ عليه `filter_not_applicable` على معامل
+     * عرضته له الورقة نفسها.
+     */
+    public function filters(Request $request): JsonResponse
+    {
+        $this->assertLevel($request, 'M08', 'screen');
+
+        $orgId = $this->organizationId($request);
+        $branchIds = $this->scopedBranchIds($request);
+
+        // الأبعاد مجمّعة على كل التبويبات: ورقة التصفية واحدة
+        // تتبدّل تبويباتها، فترسل union لا بُعد تبويب بعينه.
+        $dimensions = [];
+
+        foreach (ReportService::tabs() as $tab) {
+            $dimensions[$tab] = self::DIMENSIONS[$tab];
+        }
+
+        return ApiEnvelope::item([
+            'tabs' => ReportService::tabs(),
+            'dimensions' => $dimensions,
+
+            /*
+             * محسوب من كل الأبعاد لا مأخوذ من تبويب بعينه.
+             *
+             * `overview` يساوي الاتحاد اليوم بالمصادفة: هو أول
+             * صف في الثابت وهو الأوسع. أول بُعد يُضاف لتبويب
+             * واحد — `stage` مثلاً — يجعل هذه السطر ينقصه، فيبني
+             * العميل ورقة تصفية لا فيها بُعد موجود ويظنّ أنه في
+             * كل التبويبات.
+             */
+            'dimension_union' => array_values(array_unique(array_merge(...array_values($dimensions)))),
+            'date_parameters' => ['from', 'to'],
+
+            // الفروع والسنوات **مسطّحتان في الجذر**: مفتاح `branches`
+            // نفسه هو القائمة، كما في `/campaigns/filters`
+            // و`/team/filters`. Nesting هذه تحت `scope` يكسر
+            // قارئ `data.branches` في بقية الشاشات، و`/leads/filters`
+            // هو الاستثناء الوحيد في البنية — لا النموذج الذي
+            // يُبنى عليه.
+            ...Refs::scope(
+                Branch::where('organization_id', $orgId)
+                    ->whereIn('id', $branchIds ?: [0])
+                    ->orderBy('sort')
+                    ->orderBy('id')
+                    ->get(),
+                AcademicYear::where('organization_id', $orgId)->orderByDesc('sort')->get(),
+            ),
+
+            /*
+             * بلا تصفية بالحالة، وبنفس الفهرس بلا حدّ:
+             * `campaignIds` (المستعمل في `index`) يقبل كل حملة في
+             * المؤسسة. قائمة هنا أضيق منها — أو بحدّ 50 — تجعل
+             * خيار يعرضه العميل مرفوضاً عنه عند أول طلب.
+             * لذلك **بلا `limit`**؛ النموذج المقصود هو نفس
+             * استعلام `campaignIds` لا ناقصٌ منه.
+             */
+            'campaigns' => AdsCampaign::where('organization_id', $orgId)
+                ->orderByDesc('id')
+                ->get(['id', 'name', 'status']),
+
+            'branch_scope' => $this->coversAllBranches($request) ? 'all' : $branchIds,
         ]);
     }
 

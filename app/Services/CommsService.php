@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Exceptions\DomainRuleViolation;
+use App\Exceptions\ErrorCode;
 use App\Models\Application;
 use App\Models\CommChannel;
 use App\Models\DeliveryLog;
@@ -97,6 +99,35 @@ class CommsService
         }
 
         return (bool) app(SettingService::class)->get($organization, $settingKey);
+    }
+
+    /**
+     * «تعديل» القناة من شاشة القنوات: التفعيل + المرسل المعتمد + ملاحظة. يُقيد في التدقيق.
+     */
+    public function updateChannel(User $user, string $key, array $data): CommChannel
+    {
+        $channel = $this->setChannelEnabled($user, $key, (bool) $data['enabled']);
+
+        $old = $channel->only(['sender', 'notes']);
+        $channel->update([
+            'sender' => $data['sender'] ?? null,
+            'notes' => $data['notes'] ?? null,
+        ]);
+
+        if ($old !== $channel->only(['sender', 'notes'])) {
+            $this->audit->log(
+                'comms.channel_updated',
+                'M12',
+                $channel->getMorphClass(),
+                $channel->id,
+                $old,
+                $channel->only(['sender', 'notes']),
+                $user->id,
+                $user->organization_id,
+            );
+        }
+
+        return $channel->fresh();
     }
 
     public function setChannelEnabled(User $user, string $key, bool $enabled): CommChannel
@@ -213,6 +244,61 @@ class CommsService
         return $template->fresh();
     }
 
+    /**
+     * سحب اعتماد القالب — C-M12-4.
+     *
+     * عكس `approveTemplate` لا نفيٌ له: التبديل بين حالتين
+     * مختلفتين. الاعتماد يجعل القالب قابلاً للإرسال، وسحبه
+     * يعيده إلى حالة «ينتظر الاعتماد» فيعود إلى مسار الاعتماد
+     * نفسه بدل حالة جديدة ثالثة.
+     *
+     * الاعتماد على صفّ غير معتمد خطأ `approval_not_present` لا
+     * نجاح صامت: الردّ 200 يجعل زرّ «سحب الاعتماد» يبدو أنه
+     * نجح وهو لم يغيّر شيئاً، وهو أسوأ من رفض صريح.
+     *
+     * `approved_by` و`approved_at` يُمسحان مع العلم: إبقاء
+     * معتمد بعينه بعد `is_approved = false` يجعل «آخر اعتماد»
+     * تاريخاً كاذباً يعرضه العميل كأنه يقيّد على القالب.
+     */
+    public function revokeApproval(User $user, MessageTemplate $template): MessageTemplate
+    {
+        if ($template->organization_id !== $user->organization_id) {
+            throw ValidationException::withMessages(['template' => __('messages.comms.out_of_scope')]);
+        }
+
+        if (! $template->is_approved) {
+            throw DomainRuleViolation::make(
+                ErrorCode::APPROVAL_NOT_PRESENT,
+                ['template_form' => __('messages.comms.not_approved_yet')],
+            );
+        }
+
+        $old = [
+            'is_approved' => true,
+            'approved_by' => $template->approved_by,
+            'approved_at' => $template->approved_at?->toIso8601String(),
+        ];
+
+        $template->update([
+            'is_approved' => false,
+            'approved_by' => null,
+            'approved_at' => null,
+        ]);
+
+        $this->audit->log(
+            'comms.template_approval_revoked',
+            'M12',
+            $template->getMorphClass(),
+            $template->id,
+            $old,
+            ['is_approved' => false, 'approved_by' => null],
+            $user->id,
+            $user->organization_id,
+        );
+
+        return $template->fresh();
+    }
+
     /* ------------------------------------------------------------------ */
     /* سجل التسليم */
     /* ------------------------------------------------------------------ */
@@ -224,7 +310,7 @@ class CommsService
 
     public static function deliveryStatusLabel(string $key): string
     {
-        return __('messages.opportunity.inquiry_statuses.'.$key);
+        return __('messages.comms.delivery_status.'.$key);
     }
 
     public static function deliveryStatusColor(string $key): string
@@ -257,6 +343,13 @@ class CommsService
             throw ValidationException::withMessages(['channel' => __('messages.comms.channel_disabled')]);
         }
 
+        // المتغيرات تُملأ من السجل المرتبط فقط: اسم لا مصدر له، أو قيمة غائبة في هذا السجل،
+        // تمنع الإرسال بدل أن تخرج الرسالة بفراغ (لوحة التصميم ص 77).
+        $unknown = \App\Services\Comms\TemplateRenderer::unknownVariables($template);
+        if ($unknown !== []) {
+            throw ValidationException::withMessages(['template' => __('m12.templates.unknown_vars', ['vars' => implode('، ', $unknown)])]);
+        }
+
         $opportunity = null;
         $application = null;
 
@@ -270,6 +363,18 @@ class CommsService
                 ->first();
         }
 
+        if (\App\Services\Comms\TemplateRenderer::variables($template->subject, $template->body) !== []) {
+            $rendered = app(\App\Services\Comms\TemplateRenderer::class)->render($template, $opportunity);
+            if ($opportunity === null || ! $rendered['sendable']) {
+                throw ValidationException::withMessages(['opportunity_id' => __('m12.templates.missing_vars', [
+                    'vars' => implode('، ', $rendered['missing'] ?: \App\Services\Comms\TemplateRenderer::variables($template->subject, $template->body)),
+                ])]);
+            }
+        }
+
+        // لا موفر متصل = اللوحة لا ترسل شيئًا بنفسها: الصف «إرسال مسجَّل يدويًا» باسم من سجّله.
+        $transport = app(\App\Services\Comms\CommsProviderRegistry::class)->connected($channel) ? 'provider' : 'manual';
+
         $recipient = $opportunity
             ? ($channel === 'email' ? ($opportunity->email ?: __('messages.comms.no_recipient')) : ($opportunity->phone ?: __('messages.comms.no_recipient')))
             : __('messages.comms.no_recipient');
@@ -282,6 +387,8 @@ class CommsService
             'channel' => $channel,
             'recipient' => $recipient,
             'direction' => 'out',
+            'sent_by' => $user->id,
+            'transport' => $transport,
             'status' => 'sent',
             'sent_at' => now(),
         ]);
@@ -299,6 +406,7 @@ class CommsService
                 'opportunity_id' => $log->opportunity_id,
                 'application_id' => $log->application_id,
                 'channel' => $log->channel,
+                'transport' => $log->transport,
             ],
             $user->id,
             $user->organization_id,
@@ -311,7 +419,7 @@ class CommsService
      * تقدم حالة تسليم: أُرسلت ← سُلّمت ← قُرئت (أو فشلت). «قُرئت/فشلت» نهائيتان؛
      * إعادة محاولة الفاشلة تعيدها «أُرسلت».
      */
-    public function updateStatus(User $user, DeliveryLog $log, string $to): DeliveryLog
+    public function updateStatus(User $user, DeliveryLog $log, string $to, ?string $failureReason = null): DeliveryLog
     {
         if ($log->organization_id !== $user->organization_id) {
             throw ValidationException::withMessages(['status' => __('messages.comms.out_of_scope')]);
@@ -334,7 +442,8 @@ class CommsService
             if (self::deliveryStatusIsTerminal($from)) {
                 throw ValidationException::withMessages(['status' => __('messages.comms.invalid_transition')]);
             }
-            if ($from === 'sent' && $to === 'read') {
+            // «قُرئت» لا تُسجل قبل «سُلّمت»: الإرسال أو قبول المزود وحدهما لا يثبتان الوصول.
+            if (in_array($from, ['sent', 'accepted'], true) && $to === 'read') {
                 throw ValidationException::withMessages(['status' => __('messages.comms.invalid_transition')]);
             }
             if ($order($to) < $order($from)) {
@@ -349,6 +458,8 @@ class CommsService
             'read_at' => $to === 'read' ? $date : $log->read_at,
             'sent_at' => $isRetry ? $date : $log->sent_at,
             'error' => $to === 'failed' ? __('messages.comms.retry_manual') : null,
+            'failure_reason' => $to === 'failed' ? (in_array($failureReason, self::failureReasons(), true) ? $failureReason : 'other') : null,
+            'attempts' => $isRetry ? ((int) $log->attempts + 1) : $log->attempts,
         ]);
 
         $this->audit->log(
@@ -357,11 +468,99 @@ class CommsService
             $log->getMorphClass(),
             $log->id,
             ['old' => $from],
-            ['new' => $to],
+            array_filter(['new' => $to, 'failure_reason' => $to === 'failed' ? ($log->failure_reason ?? 'other') : null, 'attempts' => $isRetry ? $log->attempts : null], fn ($v) => $v !== null),
             $user->id,
             $user->organization_id,
         );
 
         return $log->fresh();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* سجل التسليم — النطاق والملخص (لوحة التصميم ص 78)                   */
+    /* ------------------------------------------------------------------ */
+
+    /** أسباب الفشل المعروضة (رموز failure_reason). */
+    public static function failureReasons(): array
+    {
+        return ['channel_disabled', 'outside_window', 'invalid_recipient', 'recipient_opted_out', 'other'];
+    }
+
+    /**
+     * سجل التسليم داخل المؤسسة ونطاق الفروع: مستخدم بنطاق فروع محدد يرى فقط رسائل فرص
+     * فروعه، ولا يرى رسالة بلا فرصة مرتبطة (لا يُعرف فرعها). [] لا يعني كل الفروع.
+     */
+    public static function scopedDeliveries(User $user): \Illuminate\Database\Eloquent\Builder
+    {
+        $query = DeliveryLog::query()->where('delivery_logs.organization_id', $user->organization_id);
+
+        if (! PermissionScopeService::coversAllBranches($user, $user->organization_id)) {
+            $branches = PermissionScopeService::branchScope($user, $user->organization_id) ?? [];
+            $query->whereHas('opportunity', fn ($q) => $q->whereIn('branch_id', $branches === [] ? [0] : $branches));
+        }
+
+        return $query;
+    }
+
+    /** ترتيب سجل التسليم بوقت الإرسال المعروض (sent_at وإلا created_at) تنازليًا — ثابت عبر الأيام. */
+    public static function orderBySendTime(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->orderByRaw('COALESCE(delivery_logs.sent_at, delivery_logs.created_at) DESC')
+            ->orderByDesc('delivery_logs.id');
+    }
+
+    /** الفترة: today · 7d · 30d · all. */
+    public static function applyPeriod(\Illuminate\Database\Eloquent\Builder $query, string $period): \Illuminate\Database\Eloquent\Builder
+    {
+        return match ($period) {
+            'today' => $query->where('delivery_logs.created_at', '>=', now()->startOfDay()),
+            '7d' => $query->where('delivery_logs.created_at', '>=', now()->subDays(7)->startOfDay()),
+            '30d' => $query->where('delivery_logs.created_at', '>=', now()->subDays(30)->startOfDay()),
+            default => $query,
+        };
+    }
+
+    /**
+     * أرقام الملخص: أُرسلت · سُلّمت (أو ما بعدها) · قُرئت · بانتظار التأكيد · فشلت،
+     * وأسباب الفشل. كل رقم من الاستعلام نفسه (نطاق + فترة + مرشحات).
+     *
+     * @return array{sent:int, delivered:int, read:int, awaiting:int, failed:int, reasons: array<string,int>}
+     */
+    public static function summary(\Illuminate\Database\Eloquent\Builder $base): array
+    {
+        $byStatus = (clone $base)->selectRaw('status, count(*) as c')->groupBy('status')->pluck('c', 'status')->map(fn ($c) => (int) $c);
+        $reasons = (clone $base)->where('status', 'failed')->selectRaw('failure_reason, count(*) as c')->groupBy('failure_reason')->pluck('c', 'failure_reason');
+
+        $out = [];
+        foreach (self::failureReasons() as $key) {
+            $out[$key] = 0;
+        }
+        foreach ($reasons as $key => $count) {
+            $out[$key !== '' && $key !== null && isset($out[$key]) ? $key : 'other'] += (int) $count;
+        }
+
+        return [
+            'sent' => (int) $byStatus->sum(),
+            'delivered' => (int) (($byStatus['delivered'] ?? 0) + ($byStatus['read'] ?? 0)),
+            'read' => (int) ($byStatus['read'] ?? 0),
+            'awaiting' => (int) (($byStatus['sent'] ?? 0) + ($byStatus['accepted'] ?? 0)),
+            'failed' => (int) ($byStatus['failed'] ?? 0),
+            'reasons' => $out,
+        ];
+    }
+
+    /**
+     * محفّز القالب مشتق من سيناريوه — لا محرك إرسال آلي في هذا الإصدار، فالمحفز الآلي
+     * يُعرض «لا يعمل حتى يتصل موفر».
+     *
+     * @return array{key: string, auto: bool}
+     */
+    public static function trigger(string $scenario): array
+    {
+        return match ($scenario) {
+            'visit_reminder' => ['key' => 'before_visit', 'auto' => true],
+            'acceptance' => ['key' => 'manual_permission', 'auto' => false],
+            default => ['key' => 'manual', 'auto' => false],
+        };
     }
 }

@@ -26,12 +26,13 @@ class SettingService
         return [
             's01' => [
                 ['key' => 'org_locale', 'type' => 'select', 'options' => ['ar', 'en'], 'default' => 'ar'],
-                ['key' => 'org_timezone', 'type' => 'select', 'options' => ['Asia/Riyadh', 'Asia/Dubai', 'Asia/Baghdad', 'UTC'], 'default' => 'Asia/Riyadh'],
+                ['key' => 'org_timezone', 'type' => 'select', 'options' => ['Asia/Riyadh', 'Africa/Cairo', 'Asia/Dubai', 'Asia/Baghdad', 'UTC'], 'default' => 'Asia/Riyadh'],
                 ['key' => 'week_start', 'type' => 'select', 'options' => ['sun', 'sat', 'mon'], 'default' => 'sun'],
                 ['key' => 'currency', 'type' => 'select', 'options' => CurrencyService::codes(), 'default' => 'EGP'],
                 ['key' => 'date_format', 'type' => 'text', 'default' => 'Y-m-d'],
                 ['key' => 'admin_contact_phone', 'type' => 'text', 'default' => null],
                 ['key' => 'working_hours', 'type' => 'text', 'default' => '07:00-15:00'],
+                ['key' => 'work_days', 'type' => 'json', 'options' => ['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'], 'default' => ['sun', 'mon', 'tue', 'wed', 'thu']],
             ],
             's02' => [
                 ['key' => 'channel_whatsapp', 'type' => 'toggle', 'default' => true],
@@ -62,6 +63,7 @@ class SettingService
                 ['key' => 'reminder_lead_min', 'type' => 'number', 'default' => 60],
                 ['key' => 'appointment_cancel_hours', 'type' => 'number', 'default' => 24],
                 ['key' => 'visit_followup_hours', 'type' => 'number', 'default' => 48],
+                ['key' => 'closed_dates', 'type' => 'text', 'default' => null],
             ],
             's06' => [
                 ['key' => 'seat_hold_days', 'type' => 'number', 'default' => 30],
@@ -104,6 +106,17 @@ class SettingService
                 ['key' => 'ip_lockout_attempts', 'type' => 'number', 'default' => 5],
             ],
         ];
+    }
+
+    /**
+     * تسمية حقل إعداد. مفاتيح الترجمة مسطحة بنقطة ('s01.org_locale') والمترجم يقرأ النقطة
+     * كتداخل، فكان __('messages.settings.fields.s01.org_locale') يعيد المفتاح نفسه بدل التسمية.
+     */
+    public static function fieldLabel(string $group, string $key): string
+    {
+        $labels = (array) __('messages.settings.fields');
+
+        return (string) ($labels[$group.'.'.$key] ?? $group.'.'.$key);
     }
 
     /** قائمة أنواع المستندات الثابتة (قيم اختيارت مربعات S04). */

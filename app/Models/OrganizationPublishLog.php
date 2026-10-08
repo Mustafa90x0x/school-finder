@@ -15,11 +15,15 @@ class OrganizationPublishLog extends Model
         'note',
         'created_by',
         'created_at',
+        'snapshot',
+        'changes_summary',
+        'source_rev',
     ];
 
     protected function casts(): array
     {
         return [
+            'snapshot' => 'array',
             'created_at' => 'datetime',
         ];
     }
@@ -41,6 +45,9 @@ class OrganizationPublishLog extends Model
 
     public function getActionLabelAttribute(): string
     {
-        return __("messages.org.publish_actions.{$this->action}");
+        // M06 S07/S10: الإعادة للتعديل وسحب الطلب والاستعادة تسمياتها في lang/*/m06.php.
+        $key = "m06.publish_actions.{$this->action}";
+
+        return \Illuminate\Support\Facades\Lang::has($key) ? __($key) : __("messages.org.publish_actions.{$this->action}");
     }
 }

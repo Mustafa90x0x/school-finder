@@ -39,6 +39,17 @@ class SubscriptionPlan extends Model
         ];
     }
 
+    /**
+     * اسم العرض بالعربية: الخطط العامة تُسمّى من fx-admin.plans حسب مفتاحها (أسماؤها المخزنة تمزج الإنجليزية)،
+     * وغيرها يُعرض باسمه المخزن. لا يغيّر حقل name نفسه (عقد الواجهة البرمجية).
+     */
+    public function getDisplayNameAttribute(): string
+    {
+        $key = 'fx-admin.plans.'.$this->key;
+
+        return ($this->is_global && $this->key && \Illuminate\Support\Facades\Lang::has($key)) ? (string) __($key) : (string) $this->name;
+    }
+
     public function organization()
     {
         return $this->belongsTo(Organization::class);

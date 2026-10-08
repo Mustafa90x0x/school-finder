@@ -5,6 +5,12 @@
 
     RewriteEngine On
 
+    # Sub-path deployment (https://syntrix-eg.com/schoolfinder): the rules
+    # below are relative and work when /schoolfinder maps to this public/
+    # folder through a symlink or a document-root sub-folder. If Apache maps
+    # it with an `Alias /schoolfinder /path/to/public` instead, uncomment:
+    # RewriteBase /schoolfinder/
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

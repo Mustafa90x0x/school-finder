@@ -31,13 +31,14 @@ class LeadsTest extends TestCase
 
     public function test_super_admin_can_view_list_and_profile(): void
     {
-        $lead = Opportunity::firstOrFail();
+        // القائمة مرتبة بآخر نشاط ثم الأحدث، ثماني فرص في الصفحة: أول صف هو أحدث فرصة.
+        $lead = Opportunity::orderByDesc('last_activity_at')->orderByDesc('id')->firstOrFail();
 
         $this->actingAs($this->superAdmin())
             ->get(route('leads.index'))
             ->assertOk()
             ->assertSee('M02', false)
-            ->assertSee($lead->full_name);
+            ->assertSee($lead->contact_name);
 
         $this->get(route('leads.show', ['opportunity' => $lead, 'tab' => 'overview']))
             ->assertOk()
@@ -82,7 +83,10 @@ class LeadsTest extends TestCase
                 'academic_year_id' => 99999,
                 'phone' => '05',
             ])
-            ->assertSessionHasErrors(['first_name', 'grade', 'branch_id', 'source']);
+            ->assertSessionHasErrors(['first_name', 'branch_id', 'source'])
+            // C-2 (Phase 2): الصف والعام اختياريان عند إنشاء الفرصة (PDF: «السجل يُسمح بأن يكون ناقصًا»)؛
+            // يشترطهما الوسم «جاهز للتقديم» وأول حفظ للطلب — docs/PHASE_2_M02_IMPLEMENTATION.md §2.
+            ->assertSessionDoesntHaveErrors(['grade']);
     }
 
     public function test_status_transition_follows_pipeline(): void

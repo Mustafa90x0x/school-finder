@@ -108,7 +108,7 @@ class ReportApiTest extends ApiTestCase
         // الشيفرة كانت ترتّب بـ start_date، وهو عمود غير موجود
         // (العمود الصحيح starts_at، وفارغ في البذور). SQLite يقرأ
         // المحدّد المزدوج كسلسلة نصّية فلا يشتكي ويرجع أول عام
-        // مُدرج، وMySQL يرمي «عمود غير معروف». الفحص يقارن الرقم
+    // مُدرج، وMySQL يرمي عمود غير معروف. الفحص يقارن الرقم
         // بالحقيقة في قاعدة البيانات، فيسقط على أي عودة للعمود
         // الخاطئ أياً كانت قاعدة البيانات.
         $org = $this->primaryOrg();
@@ -332,5 +332,185 @@ class ReportApiTest extends ApiTestCase
     public function test_guests_are_rejected_with_401(): void
     {
         $this->getJson('/api/v1/reports')->assertUnauthorized();
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* قوائم الاختيار (C-M08-1)                                            */
+    /* ------------------------------------------------------------------ */
+
+    public function test_filters_expose_the_vocabularies_a_filter_sheet_is_built_from(): void
+    {
+        $this->getJson('/api/v1/reports/filters', $this->admin())
+            ->assertOk()
+            ->assertJsonPath('data.tabs', self::ALL_TABS)
+            ->assertJsonStructure([
+                'data' => [
+                    'tabs',
+                    'dimensions',
+                    'dimension_union',
+                    'date_parameters',
+                    'branches' => [['id', 'name']],
+                    'academic_years' => [['id', 'name']],
+                    'campaigns' => [['id', 'name', 'status']],
+                    'branch_scope',
+                ],
+            ]);
+    }
+
+    /**
+     * `dimensions` تغطي كل تبويب لا واحداً منها.
+     *
+     * الورقة تُفتح قبل أول طلب، فتبويب بلا بُعد مفتاح لا يُقرأ
+     * منها أصلاً، والعميل يبني ورقةً لا تصفّي هذا التبويب.
+     */
+    public function test_every_tab_declares_its_own_dimensions(): void
+    {
+        $dimensions = $this->getJson('/api/v1/reports/filters', $this->admin())
+            ->assertOk()
+            ->json('data.dimensions');
+
+        $this->assertSame(self::ALL_TABS, array_keys($dimensions));
+
+        foreach (self::ALL_TABS as $tab) {
+            $this->assertNotEmpty($dimensions[$tab], "التبويب {$tab} بلا أبعاد.");
+        }
+    }
+
+    /**
+     * الاتحاد محسوب من كل الأبعاد.
+     *
+     * أخذه من `overview` يعمل بالمصادفة اليوم (هو أوسع
+     * تبويب)، ويكسر أول بُعد يُضاف لتبويب واحد: عندها تصبح
+     * كل الأبعاد ناقصة، والعميل لا يجد فلتراً في تبويب فيه فعلاً.
+     */
+    public function test_the_dimension_union_covers_every_tab(): void
+    {
+        $data = $this->getJson('/api/v1/reports/filters', $this->admin())->assertOk()->json('data');
+
+        $union = $data['dimension_union'];
+        sort($union);
+
+        $all = array_unique(array_merge(...array_values($data['dimensions'])));
+        sort($all);
+
+        $this->assertSame($all, $union);
+
+        // وقائمة الاختيار تعرض أي بُعد تسمّيه النقاط.
+        $this->assertContains('year', $union);
+        $this->assertContains('campaign', $union);
+    }
+
+    public function test_filters_list_only_this_organizations_records(): void
+    {
+        $rival = $this->rivalTenant(['M08']);
+
+        $data = $this->getJson('/api/v1/reports/filters', $this->admin())->assertOk()->json('data');
+
+        $yearIds = array_column($data['academic_years'], 'id');
+        $campaignIds = array_column($data['campaigns'], 'id');
+
+        $branchIds = array_column($data['branches'], 'id');
+
+        $this->assertNotContains($rival['branch']->id, $branchIds);
+        $this->assertNotContains($rival['year']->id, $yearIds);
+
+        $rivalCampaign = AdsCampaign::create([
+            'organization_id' => $rival['org']->id,
+            'name' => 'Rival Campaign',
+            'status' => 'running',
+        ]);
+
+        $this->assertNotContains($rivalCampaign->id, $campaignIds);
+    }
+
+    /**
+     * `campaigns` هنا و`campaignIds` في `index` يجب أن يتّفقا.
+     *
+     * القائمة أضيق من المُرشِّح — أو بحدّ أعلى — تجعل خياراً
+     * يعرضه العميل مرفوضاً عنه عند أول طلب. والفحص على تبويب
+     * يقبل `campaign`: تبويب `campaigns` لا يحمله أصلاً، فطلبُه
+     * منه `filter_not_applicable` صحيح لا خلل.
+     */
+    public function test_every_listed_campaign_is_accepted_by_a_tab_that_filters_by_it(): void
+    {
+        $data = $this->getJson('/api/v1/reports/filters', $this->admin())->assertOk()->json('data');
+
+        $ids = array_column($data['campaigns'], 'id');
+
+        $this->assertNotEmpty($ids, 'البذور تُنشئ حملة واحدة على الأقل.');
+
+        foreach ($ids as $id) {
+            $this->getJson('/api/v1/reports?tab=overview&campaign='.$id, $this->admin())->assertOk();
+        }
+    }
+
+/**
+     * أكثر من خمسين حملة: حدٌّ على القائمة لا يظهر في أيّ اختبار
+     * آخر، لأن البذور أصغر منه بكثير.
+     *
+     * `campaignIds` في `index` تقبل كل حملة بلا حدّ. فإن قُصَّت
+     * قائمة الفلاتر عند 50، عرض العميل خياراً ثم رُفض عند أول طلب.
+     * الفشل يظهر **عند العميل**، و`/reports/filters` يبدو سليماً —
+     * لذلك يُفحص الطرف الأبعد: أقدم campaigns تُدرج وتُقبل.
+     */
+    public function test_a_campaign_past_any_list_cap_is_both_listed_and_accepted(): void
+    {
+        $org = $this->primaryOrg();
+
+        for ($i = 0; $i < 60; $i++) {
+            AdsCampaign::create([
+                'organization_id' => $org->id,
+                'name' => 'Bulk Campaign '.$i,
+                'status' => 'running',
+            ]);
+        }
+
+        $ids = array_column(
+            $this->getJson('/api/v1/reports/filters', $this->admin())->assertOk()->json('data.campaigns'),
+            'id',
+        );
+
+        $this->assertGreaterThan(
+            50,
+            count($ids),
+            'A cap on the list would hide campaigns the report itself accepts.'
+        );
+
+        // الترتيب تنازلي بالمعرّف، فأحدث ما أُنشئ هو رأس القائمة.
+        $newest = $ids[0];
+        $this->getJson('/api/v1/reports?tab=overview&campaign='.$newest, $this->admin())
+            ->assertOk();
+    }
+
+    /**
+     * بُعد لا يحمله التبويب: `filter_not_applicable` لا 422 مبهمة.
+     *
+     * القيمة صحيحة داخل المؤسسة، لكن جدول `campaigns` لا يُصفَّى
+     * بالحملة. الكود يفصل عمداً عن `invalid_filter`.
+     */
+    public function test_a_dimension_the_tab_does_not_carry_is_rejected_by_name(): void
+    {
+        $id = array_column(
+            $this->getJson('/api/v1/reports/filters', $this->admin())->assertOk()->json('data.campaigns'),
+            'id',
+        )[0];
+
+        $this->getJson('/api/v1/reports?tab=campaigns&campaign='.$id, $this->admin())
+            ->assertStatus(422)
+            ->assertJsonPath('errors.0.code', ErrorCode::FILTER_NOT_APPLICABLE)
+            ->assertJsonPath('errors.0.field', 'campaign');
+    }
+
+    public function test_filters_require_the_screen_permission(): void
+    {
+        $user = $this->userWithPermissions([
+            ['module' => 'M01', 'key' => 'm01.screen'],
+        ]);
+
+        $this->getJson('/api/v1/reports/filters', $this->tokenFor($user))
+            ->assertForbidden()
+            ->assertJsonPath('meta.required_permission', 'm08.screen');
+
+        $this->getJson('/api/v1/reports/filters')->assertUnauthorized();
     }
 }

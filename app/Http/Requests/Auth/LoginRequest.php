@@ -42,11 +42,28 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
 
-        if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
+        /*
+         * S-0: الحساب المعطّل (users.is_active = false) لا يدخل اللوحة.
+         * attemptWhen يقيّم الشرط بعد صحة كلمة المرور فقط، فحالة الحساب
+         * لا تُفصح لمن لا يعرف كلمة المرور — المسلك نفسه في /api/v1/auth/login.
+         */
+        $inactive = false;
+
+        $authenticated = Auth::attemptWhen(
+            $this->only('email', 'password'),
+            function ($user) use (&$inactive): bool {
+                $inactive = ! (bool) $user->is_active;
+
+                return ! $inactive;
+            },
+            $this->boolean('remember'),
+        );
+
+        if (! $authenticated) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
-                'email' => trans('auth.failed'),
+                'email' => $inactive ? __('messages.auth.account_inactive') : trans('auth.failed'),
             ]);
         }
 
@@ -60,7 +77,7 @@ class LoginRequest extends FormRequest
      */
     public function ensureIsNotRateLimited(): void
     {
-        if (! RateLimiter::tooManyAttempts($this->throttleKey(), 5)) {
+        if (! RateLimiter::tooManyAttempts($this->throttleKey(), $this->maxAttempts())) {
             return;
         }
 
@@ -74,6 +91,22 @@ class LoginRequest extends FormRequest
                 'minutes' => ceil($seconds / 60),
             ]),
         ]);
+    }
+
+    /**
+     * M11 S12: «محاولات الدخول الفاشلة» — حد المؤسسة المعتمد (ip_lockout_attempts) لصاحب البريد،
+     * وإلا 5 كما كان. قيمة غير معتمدة أو خارج 1…50 لا تغيّر السلوك.
+     */
+    public function maxAttempts(): int
+    {
+        $user = \App\Models\User::where('email', (string) $this->input('email'))->first();
+        if (! $user || ! $user->organization) {
+            return 5;
+        }
+
+        $value = (int) app(\App\Services\SettingService::class)->adoptedValue($user->organization, 'ip_lockout_attempts', 5);
+
+        return $value >= 1 && $value <= 50 ? $value : 5;
     }
 
     /**

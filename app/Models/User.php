@@ -24,6 +24,8 @@ class User extends Authenticatable
         'is_active',
         'must_change_password',
         'organization_id',
+        'suspended_at',
+        'revoked_at',
     ];
 
     /**
@@ -50,6 +52,9 @@ class User extends Authenticatable
             // بلا cast كان `1`/`0` يمرّ إلى الحمولة كعدد، فيقرأ العميل
             // `must_change_password` عدداً لا منطقاً.
             'must_change_password' => 'boolean',
+            'last_login_at' => 'datetime',
+            'suspended_at' => 'datetime',
+            'revoked_at' => 'datetime',
         ];
     }
 
@@ -93,5 +98,18 @@ class User extends Authenticatable
     public function isSuperAdmin(): bool
     {
         return $this->hasRole(['super-admin']);
+    }
+
+    /**
+     * حالة العضوية (M09 S01): active · suspended · revoked. is_active هو المصدر، والعمودان يفصّلان غير النشط.
+     * «دعوة معلقة» ليست مستخدماً — انظر TeamInvitation.
+     */
+    public function membershipStatus(): string
+    {
+        if ($this->is_active) {
+            return 'active';
+        }
+
+        return $this->revoked_at !== null ? 'revoked' : 'suspended';
     }
 }

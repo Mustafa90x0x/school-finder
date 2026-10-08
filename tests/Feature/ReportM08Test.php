@@ -35,7 +35,7 @@ class ReportM08Test extends TestCase
             ->assertSee('M08', false)
             ->assertSee(__('messages.reports.tabs.overview'), false);
 
-        foreach (['funnel', 'sources', 'opportunities', 'applications', 'visits', 'capacity', 'campaigns'] as $tab) {
+        foreach (['funnel', 'sources', 'team', 'applications', 'visits', 'capacity'] as $tab) {
             $this->actingAs($this->superAdmin())
                 ->get(route('reports.index', ['tab' => $tab]))
                 ->assertOk()
@@ -48,8 +48,8 @@ class ReportM08Test extends TestCase
         $this->actingAs($this->superAdmin())
             ->get(route('reports.index', ['tab' => 'unknown-tab']))
             ->assertOk()
-            ->assertSee(__('messages.reports.kpi_leads'), false)
-            ->assertSee(__('messages.reports.kpi_campaigns'), false);
+            ->assertSee(__('m08.overview.new_leads'), false)
+            ->assertSee(__('m08.overview.trend'), false);
     }
 
     public function test_overview_kpi_values_match_seeded_data(): void
@@ -80,10 +80,10 @@ class ReportM08Test extends TestCase
             ->assertOk();
 
         // التحقق من أن كل مرحلة ظاهرة بشارتها (عبر تسمياتها).
-        foreach (\App\Services\OpportunityService::validStages() as $stage) {
+        foreach (array_keys(__('m08.funnel.steps')) as $step) {
             $this->actingAs($this->superAdmin())
                 ->get(route('reports.index', ['tab' => 'funnel']))
-                ->assertSee(__('messages.leads.stages.' . $stage), false);
+                ->assertSee(__('m08.funnel.steps.' . $step)[0], false);
         }
 
         $this->assertGreaterThan(0, $total);
@@ -94,10 +94,10 @@ class ReportM08Test extends TestCase
         $this->actingAs($this->superAdmin())
             ->get(route('reports.index', ['tab' => 'sources']))
             ->assertOk()
-            ->assertSee(__('messages.reports.sources_leads'), false)
-            ->assertSee(__('messages.reports.sources_inquiries'), false)
-            ->assertSee(__('messages.reports.attribution_summary'), false)
-            ->assertSee(__('messages.reports.kpi_unattributed'), false);
+            ->assertSee(__('m08.sources.title'), false)
+            ->assertSee(__('m08.sources.campaigns'), false)
+            ->assertSee(__('m08.sources.attribution'), false)
+            ->assertSee(__('m08.sources.unattributed'), false);
     }
 
     public function test_opportunities_tab_renders_stage_matrix(): void
@@ -114,9 +114,9 @@ class ReportM08Test extends TestCase
         $this->actingAs($this->superAdmin())
             ->get(route('reports.index', ['tab' => 'applications']))
             ->assertOk()
-            ->assertSee(__('messages.reports.applications_title'), false)
-            ->assertSee(__('messages.reports.submitted_apps'), false)
-            ->assertSee(__('messages.reports.registered'), false);
+            ->assertSee(__('m08.admissions.steps'), false)
+            ->assertSee(__('m08.admissions.states.submitted'), false)
+            ->assertSee(__('m08.admissions.states.enrolled'), false);
     }
 
     public function test_visits_tab_shows_statuses(): void
@@ -124,7 +124,7 @@ class ReportM08Test extends TestCase
         $this->actingAs($this->superAdmin())
             ->get(route('reports.index', ['tab' => 'visits']))
             ->assertOk()
-            ->assertSee(__('messages.reports.visits_title'), false);
+            ->assertSee(__('m08.visits.impact'), false);
     }
 
     public function test_capacity_tab_shows_seats(): void
@@ -132,9 +132,9 @@ class ReportM08Test extends TestCase
         $this->actingAs($this->superAdmin())
             ->get(route('reports.index', ['tab' => 'capacity']))
             ->assertOk()
-            ->assertSee(__('messages.reports.capacity_title'), false)
-            ->assertSee(__('messages.reports.approved'), false)
-            ->assertSee(__('messages.reports.available'), false);
+            ->assertSee(__('m08.seats.title'), false)
+            ->assertSee(__('m08.seats.cols.capacity'), false)
+            ->assertSee(__('m08.seats.cols.available'), false);
     }
 
     public function test_campaigns_tab_shows_attribution_rows_and_unattributed(): void
@@ -146,9 +146,9 @@ class ReportM08Test extends TestCase
         $this->actingAs($this->superAdmin())
             ->get(route('reports.index', ['tab' => 'campaigns']))
             ->assertOk()
-            ->assertSee(__('messages.reports.campaigns_title'), false)
-            ->assertSee(__('messages.reports.leads_col'), false)
-            ->assertSee(__('messages.reports.conversion'), false)
+            ->assertSee(__('m08.sources.campaigns'), false)
+            ->assertSee(__('m08.sources.campaign_cols.leads'), false)
+            ->assertSee(__('m08.sources.campaign_cols.conversion'), false)
             ->assertSee($named, false)
             ->assertSee((string) $unattributed, false);
     }
@@ -179,6 +179,6 @@ class ReportM08Test extends TestCase
             ->get(route('reports.index'))
             ->assertOk()
             ->assertSee('M08', false)
-            ->assertSee(__('messages.reports.no_data'), false);
+            ->assertSee(__('m08.states.zero_title'), false);
     }
 }

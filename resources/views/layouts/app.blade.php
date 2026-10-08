@@ -22,6 +22,8 @@ $pageTitle = trim(preg_replace('/\s+/', ' ', (string) $title)) !== ''
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body class="font-sans antialiased min-h-screen bg-background text-ink">
+        <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:start-2 focus:z-[70] sf-btn sf-btn-secondary">{{ __('messages.shell.skip_to_content') }}</a>
+
         <div class="flex min-h-screen">
 
             <x-sidebar :active="$active" />
@@ -29,17 +31,17 @@ $pageTitle = trim(preg_replace('/\s+/', ' ', (string) $title)) !== ''
             <div class="flex-1 min-w-0 flex flex-col">
                 <x-topbar :crumbs="$crumbs" :title="$title" />
 
-                @isset($header)
-                    <div class="px-4 lg:px-8 pt-6">
+                <main id="main" class="flex-1 w-full max-w-[1600px] mx-auto pb-24 lg:pb-0">
+                    @isset($header)
                         {{ $header }}
-                    </div>
-                @endisset
+                    @endisset
 
-                <main class="flex-1 w-full max-w-[1600px] mx-auto">
                     {{ $slot }}
                 </main>
             </div>
         </div>
+
+        <x-mobile-nav :active="$active" />
 
         <x-toast />
 

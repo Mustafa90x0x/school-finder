@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api;
 
+use App\Models\AuditLog;
 use App\Models\CommChannel;
 use App\Models\DeliveryLog;
 use App\Models\MessageTemplate;
@@ -491,6 +492,258 @@ class CommsApiTest extends ApiTestCase
                     'statuses' => [['key', 'label', 'color', 'is_terminal']],
                 ],
             ]);
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* الضبط بالمفتاح (C-M12-1)                                            */
+    /* ---------------------------------------------------------------- */
+
+    /**
+     * القناة بلا صفّ تُضبط أوّل مرة عبر `PUT channels/{key}`.
+     *
+     * هذه هي الفجوة التي سدّها المسار: تبويب القنوات يعرض صفاً
+     * بـ`id: null` للقنوات غير المهيّأة، و`PATCH channels/{id}`
+     * بلا معرّف لها طريق. الاختبار يحذف الصفوف كلها فيبدأ من
+     * الحالة التي لا يستطيع العميل التصرّف فيها.
+     */
+    public function test_configuring_an_unconfigured_channel_by_key_creates_the_row(): void
+    {
+        CommChannel::query()->delete();
+
+        $this->assertSame(0, CommChannel::query()->count());
+
+        $response = $this->putJson('/api/v1/communications/channels/sms', [
+            'enabled' => true,
+            'sender' => 'SchoolFinder',
+        ], $this->admin())
+            ->assertOk()
+            ->assertJsonPath('data.key', 'sms')
+            ->assertJsonPath('data.is_enabled', true)
+            ->assertJsonPath('data.sender', 'SchoolFinder');
+
+        $this->assertNotNull($response->json('data.id'), 'المسار بالمفتاح يجب أن يردّ بالمعرّف الذي تبعه الطلبات التالية.');
+
+        $this->assertDatabaseHas('comms_channels', [
+            'organization_id' => $this->primaryOrg()->id,
+            'key' => 'sms',
+            'is_enabled' => true,
+            'sender' => 'SchoolFinder',
+        ]);
+
+        // ونفس المسار يبقى صالحاً للاستدعاء الثاني: PUT يجعل
+        // الحالة المطلوبة، ف201 أو 409 على التكرار يكذبان.
+        $this->putJson('/api/v1/communications/channels/sms', [
+            'enabled' => false,
+        ], $this->admin())->assertOk()->assertJsonPath('data.is_enabled', false);
+
+        $this->assertSame(1, CommChannel::query()->count(), 'PUT بالمفتاح لا ينشئ صفاً ثانياً.');
+
+        // والمرسل لا يُمسح لأن الطلب الثاني لم يحمله: الحقل
+        // `sometimes` غائب ≠ مقصود، و`updateChannel` يصفّر الغائب.
+        $this->assertSame('SchoolFinder', CommChannel::query()->firstOrFail()->sender);
+
+        // بينما `null` الصريح يمسحه.
+        $this->putJson('/api/v1/communications/channels/sms', [
+            'enabled' => false,
+            'sender' => null,
+        ], $this->admin())->assertOk();
+
+        $this->assertNull(CommChannel::query()->firstOrFail()->sender);
+    }
+
+    public function test_configuring_a_channel_is_audited(): void
+    {
+        $this->putJson('/api/v1/communications/channels/email', [
+            'enabled' => true,
+            'sender' => 'no-reply@example.test',
+        ], $this->admin())->assertOk();
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'comms.channel_updated',
+            'module' => 'M12',
+            'organization_id' => $this->primaryOrg()->id,
+        ]);
+    }
+
+    public function test_configuring_an_unknown_channel_key_is_rejected_at_the_field(): void
+    {
+        $this->putJson('/api/v1/communications/channels/telepathy', [
+            'enabled' => true,
+        ], $this->admin())
+            ->assertStatus(422)
+            ->assertJsonPath('errors.0.field', 'channel');
+
+        $this->assertDatabaseMissing('comms_channels', ['key' => 'telepathy']);
+    }
+
+    public function test_configuring_a_channel_requires_the_record_level_permission(): void
+    {
+        $reader = $this->userWithPermissions(
+            [['key' => 'm12.screen']],
+            $this->primaryOrg(),
+        );
+
+        $before = CommChannel::query()->count();
+
+        $this->putJson('/api/v1/communications/channels/sms', [
+            'enabled' => true,
+        ], $this->tokenFor($reader))
+            ->assertStatus(403)
+            ->assertJsonPath('errors.0.code', 'no_module_permission');
+
+        $this->assertSame($before, CommChannel::query()->count(), 'طلب مرفوض لا ينشئ صفاً.');
+    }
+
+    public function test_a_rival_channel_is_untouched_by_our_configuration(): void
+    {
+        $rival = $this->rivalTenant(['M12']);
+
+        $rivalChannel = CommChannel::create([
+            'organization_id' => $rival['org']->id,
+            'key' => 'sms',
+            'name' => 'rival sms',
+            'is_enabled' => false,
+        ]);
+
+        // نفس المفتاح، مؤسستان: الطريق بالمفتاح لا بالمعرّف، فالمرشّح
+        // كله على `organization_id`. لو وسّع `firstOrCreate` بلا
+        // قيد المؤسسة لالتقط الصف الغريب وضبط مؤسسة أخرى.
+        $this->putJson('/api/v1/communications/channels/sms', [
+            'enabled' => true,
+            'sender' => 'ours',
+        ], $this->admin())->assertOk();
+
+        $rivalFresh = $rivalChannel->fresh();
+
+        $this->assertFalse((bool) $rivalFresh->is_enabled);
+        $this->assertNull($rivalFresh->sender);
+        $this->assertSame(1, CommChannel::query()
+            ->where('organization_id', $rival['org']->id)
+            ->count(), 'لم يُنشأ صف جديد خارج المؤسسة.');
+        $this->assertSame(1, CommChannel::query()
+            ->where('organization_id', $this->primaryOrg()->id)
+            ->where('sender', 'ours')
+            ->count());
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* سحب اعتماد القالب (C-M12-4)                                        */
+    /* ---------------------------------------------------------------- */
+
+    public function test_revoking_approval_returns_the_template_to_pending(): void
+    {
+        $template = $this->touchTemplate(approved: true);
+
+        $this->deleteJson('/api/v1/communications/templates/'.$template->id.'/approval', [], $this->admin())
+            ->assertOk()
+            ->assertJsonPath('data.id', $template->id)
+            ->assertJsonPath('data.is_approved', false);
+
+        $fresh = $template->fresh();
+
+        $this->assertFalse((bool) $fresh->is_approved);
+        $this->assertNull($fresh->approved_by, 'بقاء المُعتمد بعد السحب يجعل «آخر اعتماد» كاذباً.');
+        $this->assertNull($fresh->approved_at);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'comms.template_approval_revoked',
+            'module' => 'M12',
+            'entity_id' => (string) $template->id,
+        ]);
+    }
+
+    /**
+     * سحب الاعتماد ثم الإرسال يرفض: القالب يعود لطريق الاعتماد
+     * نفسه، فليس له حالة «معتمد، لكنه محظور الإرسال».
+     */
+    public function test_a_template_whose_approval_was_revoked_cannot_be_sent(): void
+    {
+        $template = $this->touchTemplate(approved: true);
+        $this->touchChannel('whatsapp');
+
+        $this->deleteJson('/api/v1/communications/templates/'.$template->id.'/approval', [], $this->admin())
+            ->assertOk();
+
+        // 422 لا 409: القالب المرفوض هنا ليس في حالة عمل متنافسة،
+        // هو الحقل `template_id` الذي لا يصلح أصلاً — نفس رفض
+        // «قالب لم يُعتمد بعد» في أي إرسال.
+        $this->postJson('/api/v1/communications/send', [
+            'template_id' => $template->id,
+            'channel' => 'whatsapp',
+        ], $this->admin())
+            ->assertStatus(422)
+            ->assertJsonPath('errors.0.field', 'template');
+
+        $this->assertSame(0, DeliveryLog::query()->where('template_id', $template->id)->count());
+    }
+
+    /**
+     * السحب على قالب غير معتمد: 409 لا 200.
+     *
+     * الردّ 200 يجعل زرّ «سحب الاعتماد» يبدو أنه نجح وهو لم
+     * يغيّر شيئاً — وهو أسوأ من رفض صريح.
+     */
+    public function test_revoking_approval_on_an_unapproved_template_is_a_conflict(): void
+    {
+        $template = $this->touchTemplate(approved: false);
+
+        $this->deleteJson('/api/v1/communications/templates/'.$template->id.'/approval', [], $this->admin())
+            ->assertStatus(409)
+            ->assertJsonPath('errors.0.code', 'approval_not_present');
+
+        $this->assertFalse((bool) $template->fresh()->is_approved);
+    }
+
+    public function test_revoking_approval_is_audited_as_a_second_action(): void
+    {
+        $template = $this->touchTemplate(approved: true);
+
+        $this->deleteJson('/api/v1/communications/templates/'.$template->id.'/approval', [], $this->admin())
+            ->assertOk();
+
+        $this->assertSame(1, AuditLog::query()
+            ->where('entity_id', (string) $template->id)
+            ->where('action', 'comms.template_approval_revoked')
+            ->count());
+    }
+
+    public function test_revoking_approval_requires_the_record_level_permission(): void
+    {
+        $template = $this->touchTemplate(approved: true);
+
+        $reader = $this->userWithPermissions(
+            [['key' => 'm12.screen']],
+            $this->primaryOrg(),
+        );
+
+        $this->deleteJson(
+            '/api/v1/communications/templates/'.$template->id.'/approval',
+            [],
+            $this->tokenFor($reader),
+        )
+            ->assertStatus(403)
+            ->assertJsonPath('errors.0.code', 'no_module_permission');
+
+        $this->assertTrue((bool) $template->fresh()->is_approved);
+    }
+
+    public function test_a_rival_template_cannot_have_its_approval_revoked(): void
+    {
+        $rival = $this->rivalTenant(['M12']);
+
+        $rivalTemplate = MessageTemplate::create([
+            'organization_id' => $rival['org']->id,
+            'name' => 'rival template',
+            'scenario' => CommsService::scenarios()[0],
+            'channel' => 'whatsapp',
+            'body' => 'rival body',
+            'is_approved' => true,
+        ]);
+
+        $this->deleteJson('/api/v1/communications/templates/'.$rivalTemplate->id.'/approval', [], $this->admin())
+            ->assertNotFound();
+
+        $this->assertTrue((bool) $rivalTemplate->fresh()->is_approved);
     }
 
     /* ---------------------------------------------------------------- */

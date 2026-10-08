@@ -22,6 +22,10 @@ class OrganizationMediaResource extends Resource
             'url' => $this->url,
             'is_featured' => (bool) $this->is_featured,
             'sort' => (int) $this->sort,
+            // M06 S06: الوصف البديل والملف المرفوع.
+            'alt_text' => $this->alt_text ?? null,
+            'mime' => $this->mime ?? null,
+            'size_kb' => $this->size_kb !== null ? (int) $this->size_kb : null,
             'created_at' => $this->iso($this->created_at),
             'updated_at' => $this->iso($this->updated_at),
         ];

@@ -53,6 +53,9 @@ class AppServiceProvider extends ServiceProvider
         Schema::defaultStringLength(191);
         $this->registerModuleGates();
         $this->registerApiRateLimiters();
+
+        // M05 S03: الطلب يحفظ إصدار الرسوم المعتمد عند الإرسال.
+        \App\Models\Application::observe(\App\Observers\ApplicationFeeScheduleObserver::class);
     }
 
     /**

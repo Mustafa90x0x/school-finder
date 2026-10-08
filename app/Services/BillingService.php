@@ -42,6 +42,16 @@ class BillingService
         return ['trialing', 'active', 'past_due', 'canceled', 'expired'];
     }
 
+    /**
+     * الحالات التي يُطبَّق عليها الإلغاء.
+     *
+     * `canceled` و`expired` ليسا في القائمة: الإلغاء عليهما
+     * بلا معنى، والسماح به يجعل المسار يعيد 200 بلا أثر
+     * فيبدو كأنه نجح. `past_due` فيها لأن الاشتراك حيّ وعليه
+     * دين — إيقافه قرار إداري لا تحصيل.
+     */
+    private const LIVE_STATUSES = ['trialing', 'active', 'past_due'];
+
     /* ------------------------------------------------------------------ */
     /* الخطط */
     /* ------------------------------------------------------------------ */
@@ -328,9 +338,12 @@ class BillingService
                 'status' => 'pending',
                 'amount' => $period === 'annual' ? $plan->price_annual : $plan->price_monthly,
                 'currency' => $plan->currency,
-                'description' => $plan->name.' — '.($period === 'annual' ? __('messages.subscription.periods.annual') : __('messages.subscription.periods.monthly')),
+                'description' => $plan->display_name.' — '.($period === 'annual' ? __('messages.subscription.periods.annual') : __('messages.subscription.periods.monthly')),
                 'issued_at' => $now,
                 'due_at' => $now->copy()->addDays(14),
+                // M10 S04: فترة الخدمة التي تغطيها الفاتورة = فترة الاشتراك الجارية.
+                'period_start' => $subscription->started_at,
+                'period_end' => $subscription->renews_at,
             ]);
         }
 
@@ -354,6 +367,70 @@ class BillingService
         return $subscription;
     }
 
+    /**
+     * إلغاء الاشتراك الجاري — C-M10-3.
+     *
+     * الإلغاء فوري: `status = canceled` و`canceled_at` الآن
+     * و`auto_renew = false`. الجدول لا يحوي حالة «ينتهي في نهاية
+     * الدورة»، فلا تُعرض وهي مفترضة.
+     *
+     * الفواتير المعلَّقة تبقى: فاتورة الفترة الجارية مستحقة
+     * ولو أُوقف التجديد. الإلغاء يوقف ما بعده لا ما فات.
+     *
+     * لا يُستعمل `currentSubscription` هنا: تعيد أحدث صفّ أيّاً
+     * كانت حالته، فالإلغاء عليها يعيد 200 على اشتراك منتهٍ
+     * ويكتب `canceled_at` جديداً على صفّ متقادم. الاستعلام يقيّد
+     * الحالة صراحةً.
+     *
+     * السبب يُكتب في سجل التدقيق لا في `subscriptions`: الجدول
+     * بلا عمود `cancel_reason`، وإضافة عمود له ترحيل لقاعدة
+     * البيانات مقابل نصّ يُحفظ في السجل أصلاً.
+     */
+    public function cancel(User $actor, ?string $reason = null): Subscription
+    {
+        $subscription = Subscription::query()
+            ->where('organization_id', $actor->organization_id)
+            ->whereIn('status', self::LIVE_STATUSES)
+            ->latest('id')
+            ->first();
+
+        if ($subscription === null) {
+            throw DomainRuleViolation::make(
+                ErrorCode::NO_ACTIVE_SUBSCRIPTION,
+                ['subscription_form' => __('messages.subscription.no_active_subscription')],
+            );
+        }
+
+        $old = [
+            'status' => $subscription->status,
+            'auto_renew' => (bool) $subscription->auto_renew,
+        ];
+
+        $subscription->update([
+            'status' => 'canceled',
+            'canceled_at' => now(),
+            'auto_renew' => false,
+        ]);
+
+        $this->audit->log(
+            'billing.canceled',
+            'M10',
+            $subscription->getMorphClass(),
+            $subscription->getKey(),
+            $old,
+            [
+                'status' => 'canceled',
+                'auto_renew' => false,
+                'plan' => $subscription->plan?->key,
+                'reason' => $reason,
+            ],
+            $actor->id,
+            $actor->organization_id,
+        );
+
+        return $subscription->fresh();
+    }
+
     /* ------------------------------------------------------------------ */
     /* الفواتير */
     /* ------------------------------------------------------------------ */
@@ -362,7 +439,7 @@ class BillingService
     {
         return Invoice::query()
             ->where('organization_id', $actor->organization_id)
-            ->with('subscription.plan:id,name,key')
+            ->with('subscription.plan:id,name,key,is_global')
             ->latest('id')
             ->get();
     }

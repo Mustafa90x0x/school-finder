@@ -7,6 +7,7 @@ use App\Http\Api\ApiEnvelope;
 use App\Http\Middleware\EnsureApiModuleAccess;
 use App\Http\Middleware\EnsureApiToken;
 use App\Http\Middleware\EnsureModuleAccess;
+use App\Http\Middleware\EnsureUserIsActive;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Console\Scheduling\Schedule;
@@ -41,6 +42,12 @@ return Application::configure(basePath: dirname(__DIR__))
      */
     ->withSchedule(function (Schedule $schedule) {
         $schedule->command('seats:expire')->dailyAt('03:15')->withoutOverlapping();
+
+        // Repair Phase 0 (DEP-10): M07 — الباقة لا تُجدد تلقائياً؛ الحملات
+        // النشطة/الموقوفة التي انقضى تاريخ نهايتها تصير «منتهية» (مُدقّقة).
+        // الانتهاء بالتاريخ (end_at < اليوم)، فتشغيل يومي بعد منتصف الليل
+        // يكفي. العملية متكررة الأمان: لا تمس إلا active/paused المنقضية.
+        $schedule->command('ads:expire-campaigns')->dailyAt('00:10')->withoutOverlapping();
     })
     ->withMiddleware(function (Middleware $middleware) {
         /**
@@ -53,6 +60,14 @@ return Application::configure(basePath: dirname(__DIR__))
             'module' => EnsureModuleAccess::class,
             'api.module' => EnsureApiModuleAccess::class,
             'api.token' => EnsureApiToken::class,
+        ]);
+
+        /*
+         * S-0: جلسة الويب لمستخدم معطّل تُنهى في الطلب التالي.
+         * مجموعة web وحدها — /api/v1 بلا جلسة ويتحقق من is_active في TokenService.
+         */
+        $middleware->web(append: [
+            EnsureUserIsActive::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

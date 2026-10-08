@@ -384,8 +384,8 @@ class CommsTest extends TestCase
         $this->actingAs($this->superAdmin())
             ->get(route('communications.index', ['tab' => 'deliveries']))
             ->assertOk()
-            ->assertSee($log->channel_label)
-            ->assertSee(__('messages.opportunity.inquiry_statuses.delivered'))
+            ->assertSee(__('messages.comms.ui.short')[$log->channel])
+            ->assertSee(__('messages.comms.delivery_status.delivered'))
             ->assertSee(route('leads.show', ['opportunity' => $log->opportunity_id]));
     }
 }

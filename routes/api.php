@@ -1,11 +1,13 @@
 <?php
 
+use App\Http\Controllers\Api\V1\ActivityController;
 use App\Http\Controllers\Api\V1\ApplicationController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CampaignController;
 use App\Http\Controllers\Api\V1\CommsController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\LeadController;
+use App\Http\Controllers\Api\V1\LeadCrmController;
 use App\Http\Controllers\Api\V1\MeController;
 use App\Http\Controllers\Api\V1\OrganizationController;
 use App\Http\Controllers\Api\V1\ReportController;
@@ -70,6 +72,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             ->middleware('api.module:M01')->group(function () {
             Route::get('/', [DashboardController::class, 'index'])->name('index');
             Route::get('kpis', [DashboardController::class, 'kpisOnly'])->name('kpis');
+            Route::get('overview', [DashboardController::class, 'overview'])->name('overview');
         });
 
         /* M02 — الفرص. */
@@ -77,12 +80,34 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::get('/', [LeadController::class, 'index'])->name('index');
             Route::post('/', [LeadController::class, 'store'])->name('store');
             Route::get('filters', [LeadController::class, 'filters'])->name('filters');
+            Route::post('bulk', [LeadController::class, 'bulk'])->name('bulk');
 
             Route::get('{id}', [LeadController::class, 'show'])->whereNumber('id')->name('show');
             Route::patch('{id}', [LeadController::class, 'update'])->whereNumber('id')->name('update');
             Route::post('{id}/status', [LeadController::class, 'status'])->whereNumber('id')->name('status');
             Route::get('{id}/inquiries', [LeadController::class, 'inquiries'])->whereNumber('id')->name('inquiries.index');
             Route::post('{id}/inquiries', [LeadController::class, 'storeInquiry'])->whereNumber('id')->name('inquiries.store');
+
+            /* M02 Phase 2 (مضاف) — CRM والمهام ومعالجة الاستفسارات. */
+            Route::get('overview', [LeadCrmController::class, 'overview'])->name('overview');
+            Route::get('tasks', [LeadCrmController::class, 'tasksIndex'])->name('tasks.index');
+            Route::get('campaign-results', [LeadCrmController::class, 'campaignResults'])->name('campaign_results');
+            Route::post('{id}/stage', [LeadCrmController::class, 'stage'])->whereNumber('id')->name('stage');
+            Route::post('{id}/ready', [LeadCrmController::class, 'ready'])->whereNumber('id')->name('ready');
+            Route::post('{id}/close', [LeadCrmController::class, 'close'])->whereNumber('id')->name('close');
+            Route::post('{id}/reopen', [LeadCrmController::class, 'reopen'])->whereNumber('id')->name('reopen');
+            Route::post('{id}/assign', [LeadCrmController::class, 'assign'])->whereNumber('id')->name('assign');
+            Route::post('{id}/assign-me', [LeadCrmController::class, 'assignMe'])->whereNumber('id')->name('assign_me');
+            Route::get('{id}/notes', [LeadCrmController::class, 'notes'])->whereNumber('id')->name('notes.index');
+            Route::post('{id}/notes', [LeadCrmController::class, 'storeNote'])->whereNumber('id')->name('notes.store');
+            Route::post('{id}/application/start', [LeadCrmController::class, 'startApplication'])
+                ->whereNumber('id')->middleware('api.module:M04')->name('application.start');
+            Route::get('{id}/tasks', [LeadCrmController::class, 'leadTasks'])->whereNumber('id')->name('tasks.lead');
+            Route::post('{id}/tasks', [LeadCrmController::class, 'storeTask'])->whereNumber('id')->name('tasks.store');
+            Route::post('{id}/tasks/{task}/{action}', [LeadCrmController::class, 'taskAction'])
+                ->whereNumber(['id', 'task'])->whereIn('action', ['start', 'complete', 'postpone', 'cancel'])->name('tasks.action');
+            Route::post('{id}/inquiries/{inquiry}/{action}', [LeadCrmController::class, 'inquiryAction'])
+                ->whereNumber(['id', 'inquiry'])->whereIn('action', ['assign', 'assign-me', 'start', 'reply', 'close', 'reopen'])->name('inquiries.action');
         });
 
         /* M03 — الزيارات. اختيارية في المسار، فلا تفترض فرصةً واحدة. */
@@ -92,6 +117,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::get('filters', [VisitController::class, 'filters'])->name('filters');
 
             Route::get('{id}', [VisitController::class, 'show'])->whereNumber('id')->name('show');
+            Route::patch('{id}/confirm', [VisitController::class, 'confirm'])->whereNumber('id')->name('confirm');
             Route::patch('{id}/complete', [VisitController::class, 'complete'])->whereNumber('id')->name('complete');
             Route::patch('{id}/cancel', [VisitController::class, 'cancel'])->whereNumber('id')->name('cancel');
         });
@@ -151,14 +177,36 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::get('/', [CommsController::class, 'index'])->name('index');
                 Route::get('filters', [CommsController::class, 'filters'])->name('filters');
 
-                // القناة بمعرّف لا بمفتاح: المفتاح مجموعة محدّدة لا
-                // يُنشأ، والصف يُنشأ عند أول تبديل.
-                Route::get('channels/{id}', [CommsController::class, 'showChannel'])->whereNumber('id')->name('channels.show');
-                Route::patch('channels/{id}', [CommsController::class, 'toggleChannel'])->whereNumber('id')->name('channels.update');
+// القناة بمعرّف لا بمفتاح: المفتاح مجموعة محدّدة لا
+            // يُنشأ، والصف يُنشأ عند أول تبديل.
+            Route::get('channels/{id}', [CommsController::class, 'showChannel'])->whereNumber('id')->name('channels.show');
+            Route::patch('channels/{id}', [CommsController::class, 'toggleChannel'])->whereNumber('id')->name('channels.update');
 
-                Route::get('templates/{id}', [CommsController::class, 'showTemplate'])->whereNumber('id')->name('templates.show');
-                Route::post('templates', [CommsController::class, 'storeTemplate'])->name('templates.store');
-                Route::post('templates/{id}/approve', [CommsController::class, 'approveTemplate'])->whereNumber('id')->name('templates.approve');
+/*
+             * ضبط قناة بالمفتاح (C-M12-1).
+             *
+             * `PATCH /channels/{id}` يترك القناة غير المهيأة بلا
+             * أي طريق: صفّها لم يُنشأ بعد، فهي تُعاد من تبويب
+             * القنوات بـ`id: null` فلا معرّف يُرقَّع. وتخمين
+             * المعرّف من المفتاح أو من ترتيب القائمة يعدّل قناة
+             * أخرى — فالمسار بالمفتاح هنا تطبيق لمبدأ «المعرّف لا
+             * يُخمَّن» لا نقضٌ له: حين لا مورّد بعد، يُنشأ
+             * بالمفتاح المعلوم لا بمعرّف مخترع.
+             *
+             * PUT لا POST لأن الطلب يجعل الحالة المطلوبة مهما
+             * تكرر، و201 على الاستدعاء الثاني يكذب.
+             */
+            Route::put('channels/{key}', [CommsController::class, 'configureChannel'])->name('channels.configure');
+
+            Route::get('templates/{id}', [CommsController::class, 'showTemplate'])->whereNumber('id')->name('templates.show');
+            Route::post('templates', [CommsController::class, 'storeTemplate'])->name('templates.store');
+            Route::post('templates/{id}/approve', [CommsController::class, 'approveTemplate'])->whereNumber('id')->name('templates.approve');
+
+            // سحب الاعتماد (C-M12-4): اعتماد بلا تراجع يجعل
+            // التصحيح داخل التطبيق مستحيلاً — القالب الخاطئ
+            // يبقى معتمداً حتى يُحذف أو يُعدَّل من الويب.
+            Route::delete('templates/{id}/approval', [CommsController::class, 'revokeTemplateApproval'])
+                ->whereNumber('id')->name('templates.approval.revoke');
 
                 Route::get('deliveries/{id}', [CommsController::class, 'showDelivery'])->whereNumber('id')->name('deliveries.show');
                 Route::patch('deliveries/{id}', [CommsController::class, 'updateDeliveryStatus'])->whereNumber('id')->name('deliveries.update');
@@ -216,8 +264,32 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
                 Route::post('subscribe', [SubscriptionController::class, 'subscribe'])->name('subscribe');
 
+                /*
+                 * الإلغاء (C-M10-3).
+                 *
+                 * `POST /subscribe` كان الطريق الوحيد: تغيير الخطة
+                 * يُغلق القديم ويفتح الجديد، فمن يريد التوقف لا
+                 * خطة ينتقل إليها.
+                 *
+                 * بلا معرّف في المسار لأنه يخصّ اشتراك المؤسسة
+                 * الجاري، لا اشتراكاً بعينه. قبول معرّف كان
+                 * سيتيح إلغاء صفّ منتهٍ فيعيد 200 ويبدو كأنه
+                 * أوقف شيئاً قائماً.
+                 */
+                Route::post('cancel', [SubscriptionController::class, 'cancel'])->name('cancel');
+
+                /*
+                 * تفاصيل مفرد (C-M10-1).
+                 *
+                 * بقية وحدات المشروع تكفيها القوائم، لكن الفاتورة
+                 * ووسيلة الدفع يُفتحان في العزل: تدقيق على الدفع
+                 * خارج الشاشة، أو عرض بعد إبطال وسيلة. الرقم
+                 * وحده لا يعيد شيئاً.
+                 */
+                Route::get('invoices/{id}', [SubscriptionController::class, 'showInvoice'])->whereNumber('id')->name('invoices.show');
                 Route::patch('invoices/{id}', [SubscriptionController::class, 'updateInvoice'])->whereNumber('id')->name('invoices.update');
 
+                Route::get('methods/{id}', [SubscriptionController::class, 'showMethod'])->whereNumber('id')->name('methods.show');
                 Route::post('methods', [SubscriptionController::class, 'storeMethod'])->name('methods.store');
                 Route::put('methods/{id}/default', [SubscriptionController::class, 'defaultMethod'])->whereNumber('id')->name('methods.default');
                 Route::delete('methods/{id}', [SubscriptionController::class, 'destroyMethod'])->whereNumber('id')->name('methods.destroy');
@@ -244,20 +316,40 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::patch('{id}/status', [CampaignController::class, 'updateStatus'])->whereNumber('id')->name('status');
                 Route::delete('{id}', [CampaignController::class, 'destroy'])->whereNumber('id')->name('destroy');
 
+                // معالج الويب (M07 S03…S05): الباقة والجدولة والدفع، الأيام المحجوزة،
+                // شروط الإطلاق، وصورة الإعلان (multipart لا JSON).
+                Route::put('{id}/package', [CampaignController::class, 'package'])->whereNumber('id')->name('package');
+                Route::get('{id}/booked-days', [CampaignController::class, 'bookedDays'])->whereNumber('id')->name('booked_days');
+                Route::get('{id}/launch-checks', [CampaignController::class, 'launchChecks'])->whereNumber('id')->name('launch_checks');
+                Route::get('{id}/image', [CampaignController::class, 'image'])->whereNumber('id')->name('image');
+                Route::post('{id}/image', [CampaignController::class, 'storeImage'])->whereNumber('id')->name('image.store');
+                Route::delete('{id}/image', [CampaignController::class, 'destroyImage'])->whereNumber('id')->name('image.destroy');
+
                 // الإسناد مورد فرعي: POST تُسند، DELETE تفكّ.
                 Route::post('{id}/attribution', [CampaignController::class, 'attribute'])->whereNumber('id')->name('attribution.store');
                 Route::delete('{id}/attribution', [CampaignController::class, 'unattribute'])->whereNumber('id')->name('attribution.destroy');
             });
 
-        /*
+/*
          * M08 — التقارير والتحليلات. قراءة صرفة: تبويبات لا
          * كتابة، ومفتاح m08.screen وحده.
          */
         Route::prefix('reports')->name('reports.')
             ->middleware('api.module:M08')->group(function () {
-                Route::get('/', [ReportController::class, 'index'])->name('index');
-                Route::get('tabs', [ReportController::class, 'tabs'])->name('tabs');
-            });
+            Route::get('/', [ReportController::class, 'index'])->name('index');
+            Route::get('tabs', [ReportController::class, 'tabs'])->name('tabs');
+
+            /*
+             * قوائم الاختيار وأبعاد كل تبويب (C-M08-1).
+             *
+             * `index` يردّ معاملاته في `meta.accepted_parameters`
+             * لكل استجابة — وهو صحيح للتوثيق لكنه لا يصلح لبناء
+             * ورقة تصفية: الورقة تُفتح قبل أول طلب، فلا استجابة
+             * بعد لئن تقرأ منها. من هنا صارت أبعاد التبويب
+             * وقوائم الاختيار نقطة مستقلة.
+             */
+            Route::get('filters', [ReportController::class, 'filters'])->name('filters');
+        });
 
         /*
          * M11 — الإعدادات. تحت api.module:M11 للقراءة (m11.screen)،
@@ -319,9 +411,33 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::post('followers', [OrganizationController::class, 'storeFollower'])->name('followers.store');
                 Route::delete('followers/{id}', [OrganizationController::class, 'destroyFollower'])->whereNumber('id')->name('followers.destroy');
 
+                Route::post('submit-review', [OrganizationController::class, 'submitReview'])->name('submit_review');
                 Route::post('publish', [OrganizationController::class, 'publish'])->name('publish');
                 Route::post('unpublish', [OrganizationController::class, 'unpublish'])->name('unpublish');
                 Route::get('publish-log/{id}', [OrganizationController::class, 'showPublishLog'])->whereNumber('id')->name('publish_log.show');
             });
+
+        /*
+         * سجل النشاط — خارج الموديولات.
+         *
+         * ليس تحت أي M: جدول `audit_logs` واحد لكل الموديولات،
+         * فإسكانه تحت واحد منها يعني أن بقية الموديولات بلا
+         * سجل. والصلاحية `m09.audit.view` مفتاح مفرد لا بوابة
+         * موديول — قراءة الجدول كله صلاحية مدير واحد.
+         *
+         * ويمرّ تحت لا شيء آخر: لا يُحجب بمن يملك M09 ولا يُفتح
+         * لمن لا يملكه. المفتاح هو الحَكَم.
+         */
+        // مطابقة لوحة التصميم (2026-10-07): مسارات الموديولات الجديدة في routes/modules/api/ (داخل api.token).
+        foreach (glob(__DIR__.'/modules/api/*.php') ?: [] as $moduleRoutes) {
+            require $moduleRoutes;
+        }
+
+        Route::prefix('activity')->name('activity.')->group(function () {
+            Route::get('/', [ActivityController::class, 'index'])->name('index');
+
+            Route::get('{entityType}/{entityId}', [ActivityController::class, 'timeline'])
+                ->whereNumber('entityId')->name('timeline');
+        });
     });
 });

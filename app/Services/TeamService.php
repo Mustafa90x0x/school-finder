@@ -11,7 +11,6 @@ use App\Models\Role;
 use App\Models\RoleUser;
 use App\Models\User;
 use App\Support\NewMember;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -155,7 +154,12 @@ class TeamService
             }
         }
 
-        $user->update(['is_active' => $isActive]);
+        // M09 S01: التعطيل القديم = «معلق»، والتفعيل يمحو التعليق والإلغاء معاً.
+        $user->forceFill([
+            'is_active' => $isActive,
+            'suspended_at' => $isActive ? null : now(),
+            'revoked_at' => null,
+        ])->save();
 
         $this->audit->log(
             $isActive ? 'team.member_activated' : 'team.member_deactivated',
@@ -291,6 +295,9 @@ class TeamService
             ]);
         }
 
+        // حدود التفويض: لا يُضاف إلى دور مفتاح لا يملكه الفاعل (الإزالة لا تمنح شيئاً فلا تُقيَّد).
+        app(Team\DelegationGuard::class)->assertCanGrantKeys($actor, array_values(array_diff($known->values()->all(), $old)));
+
         $role->permissions()->sync($known->keys()->all());
 
         $new = $role->permissions()->pluck('permissions.key')->sort()->values()->all();
@@ -353,7 +360,11 @@ class TeamService
         $this->assertOwnMember($actor, $userId);
         $role = $this->assertUsableRole($actor, $roleId);
 
-        $branchScope = $this->normalizeBranchScope($actor->organization_id, $data['branches'] ?? []);
+        $branchScope = $this->resolveBranchScope($actor->organization_id, $data);
+
+        $guard = app(Team\DelegationGuard::class);
+        $guard->assertCanGrantRole($actor, $role);
+        $guard->assertCanGrantBranches($actor, $branchScope);
 
         // لا فحص آخر مدير هنا عمداً. إنشاءُ تعيين «مدير عام» يزيد
         // عدد المديرين، فلا يمكن أن يقفل النظام. الفحص في
@@ -392,7 +403,23 @@ class TeamService
         $this->assertOwnMember($actor, $old['user_id']);
         $role = $this->assertUsableRole($actor, $data['role_id']);
 
-        $branchScope = $this->normalizeBranchScope($actor->organization_id, $data['branches'] ?? []);
+        $branchScope = $this->resolveBranchScope($actor->organization_id, $data, $assignment);
+
+        // تعارض تحرير متزامن (M09 S03): إن حمل الطلب نسخة السجل التي فُتحت ثم عدّلها غيره، لا يُكتب فوقها.
+        if (! empty($data['expected_updated_at'])
+            && optional($assignment->updated_at)->toIso8601String() !== \Illuminate\Support\Carbon::parse($data['expected_updated_at'])->toIso8601String()) {
+            throw \App\Exceptions\DomainRuleViolation::make('EDIT_CONFLICT', [
+                'scope_conflict' => __('m09m10.scope.conflict_error'),
+            ]);
+        }
+
+        $guard = app(Team\DelegationGuard::class);
+        if ((int) $role->id !== (int) $assignment->role_id) {
+            $guard->assertCanGrantRole($actor, $role);
+        }
+        if ($branchScope !== $assignment->branch_scope) {
+            $guard->assertCanGrantBranches($actor, $branchScope);
+        }
 
         $this->guardLastAdmin($actor, $role, $assignment);
 
@@ -459,19 +486,57 @@ class TeamService
     /* مساعدون                                                              */
     /* ------------------------------------------------------------------ */
 
-    private function normalizeBranchScope(int $organizationId, array $branchInput): ?array
+    /**
+     * S-1 (docs/PDF_PAGES_1_26_AUDIT.md §6): نطاق الفروع لا يتسع إلى «كل الفروع» إلا بإشارة صريحة.
+     *
+     * دلالة branch_scope: null = كل فروع المؤسسة، [..] = هذه الفروع وحدها. لذا:
+     *  - all_branches = true            ← null (كل الفروع)، ولا يجتمع مع قائمة فروع.
+     *  - branches قائمة غير فارغة         ← تلك الفروع بعد التحقق أنها كلها للمؤسسة.
+     *  - branches حاضرة وفارغة            ← مرفوضة (422) — الفراغ لا يوسّع الصلاحية أبداً.
+     *  - branches غائبة عند التحديث       ← يبقى النطاق الحالي كما هو (تحديث الدور وحده لا يوسّع).
+     *  - branches غائبة عند الإنشاء       ← مرفوضة؛ واجهة /api/v1 تترجم الغياب صراحةً إلى
+     *                                       all_branches قبل الوصول هنا (عقد قديم موثّق، انظر
+     *                                       Api\V1\TeamController::validateScope).
+     *
+     * $branchInput بصيغة الـ checkbox في الويب: المفاتيح معرّفات الفروع.
+     *
+     * @param  array{all_branches?: bool, branches?: array<int|string, mixed>|null}  $data
+     */
+    private function resolveBranchScope(int $organizationId, array $data, ?RoleUser $current = null): ?array
     {
-        if ((bool) Arr::pull($branchInput, '_all')) {
-            return null;
-        }
-
+        $all = (bool) ($data['all_branches'] ?? false);
+        $provided = array_key_exists('branches', $data) && $data['branches'] !== null;
+        $branchInput = $provided ? (array) $data['branches'] : [];
+        unset($branchInput['_all']);
         $branchIds = array_keys($branchInput);
 
-        if (empty($branchIds)) {
+        if ($all) {
+            if ($branchIds !== []) {
+                throw ValidationException::withMessages([
+                    'branches' => [__('messages.team.branches_all_conflict')],
+                ]);
+            }
+
             return null;
         }
 
-        $requested = array_values(array_unique($branchIds));
+        if (! $provided) {
+            if ($current !== null) {
+                return $current->branch_scope;
+            }
+
+            throw ValidationException::withMessages([
+                'branches' => [__('messages.team.branches_required')],
+            ]);
+        }
+
+        if ($branchIds === []) {
+            throw ValidationException::withMessages([
+                'branches' => [__('messages.team.branches_required')],
+            ]);
+        }
+
+        $requested = array_values(array_unique(array_map('strval', $branchIds)));
 
         $valid = Branch::where('organization_id', $organizationId)
             ->whereIn('id', $requested)

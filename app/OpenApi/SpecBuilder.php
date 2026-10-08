@@ -43,11 +43,39 @@ final class SpecBuilder
      *
      * @var array<string, string>
      */
+    /**
+     * مسارات تحت وسم وحدة لا ببوابتها.
+     *
+     * `activity` بلا `api.module` عمداً (انظر ActivityController):
+     * قراءته م09.audit.view لا صلاحية شاشة أي وحدة، وصلاحية
+     * الشاشة تُشتق من الوحدة فتجعل الوثيقة تكذب. الوسم هنا
+     * يجعل المستند ينسبه إلى M09 فيظهر alongside تبويب
+     * التدقيق لا تحت «المصادقة».
+     *
+     * @var array<string, string>
+     */
+    private const ROUTE_MODULES = [
+        'api.v1.activity.index' => 'M09',
+        'api.v1.activity.timeline' => 'M09',
+    ];
+
     private const ROUTE_PERMISSIONS = [
         // كتابة الملف تحتاج m04.document: من يقرأ القائمة لا يرفع.
         'api.v1.applications.documents.file.store' => 'm04.document',
         'api.v1.applications.documents.file.url' => 'm04.document',
         'api.v1.applications.documents.file.destroy' => 'm04.document',
+
+        // سجل النشاط يقرأ سجلات بقية الوحدات، فمفتاحه m09.audit.view
+        // لا m09.screen: الفحص يجري بـ assertKey في المتحكم.
+        'api.v1.activity.index' => 'm09.audit.view',
+        'api.v1.activity.timeline' => 'm09.audit.view',
+
+        // M05 (لوحة التصميم ص 26–27): الاعتماد المالي بمفتاح صريح يُفحص بـ assertKey.
+        'api.v1.seats.fee_schedules.approve' => 'm05.finance.manage',
+        'api.v1.seats.fee_schedules.publish' => 'm05.finance.manage',
+        'api.v1.seats.discounts.approve' => 'm05.finance.manage',
+        'api.v1.seats.discounts.link' => 'm05.finance.manage',
+        'api.v1.seats.discounts.resolve' => 'm05.finance.manage',
     ];
 
     /**
@@ -232,7 +260,7 @@ final class SpecBuilder
                 continue;
             }
 
-            $module = $this->moduleOf($route);
+            $module = $this->moduleOf($route) ?? (self::ROUTE_MODULES[$name] ?? null);
             $secured = $this->requiresToken($route);
             $summary = $this->summary($name);
 

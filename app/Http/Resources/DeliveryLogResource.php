@@ -31,6 +31,11 @@ class DeliveryLogResource extends Resource
             'delivered_at' => $this->iso($this->delivered_at),
             'read_at' => $this->iso($this->read_at),
             'direction' => $this->direction,
+            // M12 سجل التسليم (0120): المنفّذ، طريق الإرسال (manual = مسجَّل يدويًا بلا موفر)، سبب الفشل، المحاولات.
+            'sent_by' => $this->sent_by !== null ? (int) $this->sent_by : null,
+            'transport' => $this->transport ?? null,
+            'failure_reason' => $this->failure_reason ?? null,
+            'attempts' => (int) ($this->attempts ?? 1),
 
             'created_at' => $this->iso($this->created_at),
             'updated_at' => $this->iso($this->updated_at),

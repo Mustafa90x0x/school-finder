@@ -24,6 +24,8 @@ class CommChannelResource extends Resource
             'is_enabled' => (bool) $this->is_enabled,
             'is_required' => (bool) $this->is_required,
             'adapter' => $this->adapter ?? null,
+            // المرسل المعتمد (رقم/عنوان الإرسال) — عمود مضاف في 0017.
+            'sender' => $this->sender ?? null,
             'notes' => $this->notes ?? null,
             'configured_at' => $this->iso($this->configured_at),
             'created_at' => $this->iso($this->created_at),

@@ -86,6 +86,20 @@ class ApplicationResource extends Resource
                 )->count(),
             ),
 
+            // رقم الطلب للعرض (A-سنة-رقم) ومصدر الفرصة كما في قائمة M04 S01.
+            'reference' => $this->reference,
+            'source_label' => $this->when(
+                $this->relationLoaded('opportunity'),
+                fn () => \App\Http\Controllers\ApplicationController::sourceLabel($this->resource),
+            ),
+
+            // أعمدة القائمة المشتقة (M04 S01): المعالجة · الخطوة التالية · القرار · التسجيل · النواقص.
+            // تُحسب من المستندات والمقابلات، فتظهر فقط عند تحميلهما (القائمة والملف).
+            'list_state' => $this->when(
+                $this->relationLoaded('documents') && $this->relationLoaded('interviews'),
+                fn () => ApplicationService::listState($this->resource),
+            ),
+
             'last_activity_at' => $this->iso($this->last_activity_at),
             'created_at' => $this->iso($this->created_at),
             'updated_at' => $this->iso($this->updated_at),

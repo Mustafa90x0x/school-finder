@@ -16,6 +16,13 @@ class OrganizationProgramResource extends Resource
             'description' => $this->description ?? null,
             'is_active' => (bool) $this->is_active,
             'sort' => (int) $this->sort,
+            // M06 S04 (لوحة التصميم): حقول العرض العام — إضافة لا تغيّر الحقول القائمة.
+            'curriculum' => $this->curriculum ?? null,
+            'languages' => $this->languages ?? null,
+            'admission_status' => $this->admission_status ?? 'open',
+            'grades' => array_values((array) ($this->grades ?? [])),
+            'branch_ids' => array_map('intval', (array) ($this->branch_ids ?? [])),
+            'description_en' => $this->description_en ?? null,
             'created_at' => $this->iso($this->created_at),
             'updated_at' => $this->iso($this->updated_at),
         ];

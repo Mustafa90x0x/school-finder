@@ -29,6 +29,8 @@ class Organization extends Model
         'is_published',
         'published_at',
         'published_rev',
+        'review_requested_at',
+        'review_requested_by',
         'settings',
     ];
 
@@ -38,6 +40,7 @@ class Organization extends Model
             'settings' => 'array',
             'is_published' => 'boolean',
             'published_at' => 'datetime',
+            'review_requested_at' => 'datetime',
             'founded_year' => 'integer',
         ];
     }

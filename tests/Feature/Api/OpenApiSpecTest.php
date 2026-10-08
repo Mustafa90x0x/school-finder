@@ -188,9 +188,16 @@ class OpenApiSpecTest extends TestCase
 
                     $this->assertNotNull($declared, "عملية في وسم {$tag} بلا صلاحية معلنة.");
 
-                    // إمّا مفتاح الموديول نفسه، وإمّا مستوى أدقّ منه.
+                    /*
+                     * إمّا مستوى الموديول نفسه (`m09.record`)، وإمّا
+                     * مفتاح أدقّ منه بمستويين بعد النقطة: `m04.document`
+                     * مستوى معروف، و`m09.audit.view` تسمية مستقلة
+                     * لمسار واحد. التحقق يبقي على شرط واحد مقصود:
+                     * المفتاح يبدأ بالموديول نفسه — فلا تمرّ عملية في
+                     * وسم M09 بمفتاح M08 ولو كان دقيقاً.
+                     */
                     $this->assertMatchesRegularExpression(
-                        '/^m'.preg_quote(ltrim($code, 'mM'), '/').'\.(screen|record|link|export|document)$/',
+                        '/^m'.preg_quote(ltrim($code, 'mM'), '/').'\.[a-z_]+(\.[a-z_]+)?$/',
                         (string) $declared,
                         "عملية في وسم {$tag} تصرّح بمفتاح لا يخصّه.",
                     );

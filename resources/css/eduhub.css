@@ -1,0 +1,330 @@
+@import "tailwindcss" source(none);
+@source "../views/eduhub";
+@source "../js/eduhub.js";
+
+/*
+ * EduHub landing — design tokens and page styles.
+ * Ported from C:\Users\SASA\Desktop\EduHub\src\styles.css (100% visual parity).
+ * Kept in a separate Tailwind build (source(none) + explicit @source) so the
+ * landing pages and the panel never share token namespaces:
+ * EduHub --ink = #072135 vs panel --color-ink = #13233B.
+ * Dead rules from the original (.dark theme, feature-section family,
+ * report-grid/mobile-device/app-notification orphans, closing/contact-overlay,
+ * landing-angle-bottom) were intentionally not ported.
+ */
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-navy: var(--navy);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-violet: var(--violet);
+  --color-soft: var(--soft);
+  --color-mint: var(--mint);
+  --color-mint-foreground: var(--mint-foreground);
+  --color-sky: var(--sky);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-line: var(--ink-line);
+  --color-ink-deep: var(--ink-deep);
+  --color-modal-overlay: var(--modal-overlay);
+  --font-heading: "Libre Baskerville", "Noto Naskh Arabic", serif;
+  --font-sans: "IBM Plex Sans", "IBM Plex Sans Arabic", sans-serif;
+}
+
+:root {
+  --modal-overlay: color-mix(in oklab, var(--ink) 65%, transparent);
+  --shadow-product: 0 20px 55px -24px color-mix(in oklab, var(--ink) 28%, transparent);
+  --shadow-device: 0 30px 65px -20px color-mix(in oklab, var(--ink) 65%, transparent);
+  --radius: 0.625rem;
+  --navy: oklch(0.27 0.09 262);
+  --success: oklch(0.56 0.12 168);
+  --warning: oklch(0.6 0.16 240);
+  --violet: oklch(0.5 0.17 255);
+  --soft: oklch(0.97 0.015 255);
+  --mint: oklch(0.83 0.19 160);
+  --mint-foreground: oklch(0.22 0.06 165);
+  --sky: oklch(0.66 0.19 250);
+  --ink: oklch(0.24 0.05 245);
+  --ink-2: oklch(0.31 0.06 245);
+  --ink-line: oklch(0.45 0.05 245);
+  --ink-deep: oklch(0.18 0.045 245);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.22 0.07 264);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.129 0.042 264.695);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.129 0.042 264.695);
+  --primary: oklch(0.52 0.22 262);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.968 0.007 247.896);
+  --secondary-foreground: oklch(0.208 0.042 265.755);
+  --muted: oklch(0.968 0.007 247.896);
+  --muted-foreground: oklch(0.48 0.035 250);
+  --accent: oklch(0.968 0.007 247.896);
+  --accent-foreground: oklch(0.208 0.042 265.755);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: oklch(0.984 0.003 247.858);
+  --border: oklch(0.929 0.013 255.508);
+  --input: oklch(0.929 0.013 255.508);
+  --ring: oklch(0.704 0.04 256.788);
+  --chart-1: var(--primary);
+  --chart-2: var(--sky);
+  --chart-3: var(--success);
+  --chart-4: var(--navy);
+  --chart-5: var(--mint);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  section[id] {
+    scroll-margin-top: 4.5rem;
+  }
+}
+
+[x-cloak] {
+  display: none !important;
+}
+
+/* ---------------------------------------------------------------- typography */
+
+.school-page h1, .school-page h2 {
+  font-family: var(--font-heading);
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+.school-page p { line-height: 1.85; }
+.school-page {
+  letter-spacing: 0;
+  --focus-outline: var(--primary);
+  --interaction-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --interaction-duration: 220ms;
+}
+
+/* Corporate serif headings: calmer weight, generous rhythm */
+.school-page h1, .school-page h2, .school-page h3 { font-family: var(--font-heading); }
+.school-page :is(h1, h2).font-extrabold { font-weight: 700; }
+.school-page h1 { line-height: 1.4; }
+
+/* Shared closing treatment: sans typography, quiet modular hierarchy. */
+.closing-section { font-family: "IBM Plex Sans Arabic", "IBM Plex Sans", sans-serif; }
+.school-page .closing-section :is(h2, h3) { font-family: "IBM Plex Sans Arabic", "IBM Plex Sans", sans-serif; letter-spacing: 0; }
+#resources.closing-section p[dir="ltr"] { text-align: center; }
+.closing-section .contact-form { box-shadow: none; }
+.closing-section .contact-form::before { inset-inline: 0; height: 4px; border-radius: 8px 8px 0 0; }
+
+/* ------------------------------------------------------------- a11y / focus */
+
+.skip-navigation {
+  position: fixed;
+  inset-block-start: 12px;
+  inset-inline-start: 20px;
+  z-index: 60;
+  padding: 12px 18px;
+  max-width: calc(100% - 40px);
+  border-radius: 6px;
+  background: var(--mint);
+  color: var(--mint-foreground);
+  font-weight: 700;
+}
+.skip-navigation:not(:focus) { clip-path: inset(50%); pointer-events: none; }
+.school-page #main-content { scroll-margin-top: 5.5rem; }
+.school-page #main-content:focus-visible { outline: 3px solid var(--mint); outline-offset: -3px; }
+.site-header, .school-page section.bg-ink, #mobile-app { --focus-outline: var(--mint); }
+.school-page a, .school-page button {
+  transition: color var(--interaction-duration) var(--interaction-ease),
+    background-color var(--interaction-duration) var(--interaction-ease),
+    border-color var(--interaction-duration) var(--interaction-ease),
+    box-shadow var(--interaction-duration) var(--interaction-ease),
+    translate var(--interaction-duration) var(--interaction-ease),
+    scale var(--interaction-duration) var(--interaction-ease),
+    opacity var(--interaction-duration) var(--interaction-ease);
+  text-underline-offset: 5px;
+}
+.school-page button, .school-page a[data-slot], .school-page a.h-12, .school-page a.h-11 { touch-action: manipulation; }
+.school-page :is(a, button, input, textarea, [tabindex="0"]):focus-visible { outline: 3px solid var(--focus-outline); outline-offset: 3px; }
+.school-page section[tabindex="-1"]:focus { outline: none; }
+.school-page :is(a, button):focus-visible { text-decoration-thickness: 2px; }
+.school-page input, .school-page textarea { min-height: 48px; font-size: 16px; }
+.school-page section[id] { scroll-margin-top: 5.5rem; }
+
+/* --------------------------------------------------------------- previews */
+
+.product-preview { transition: transform 240ms ease, box-shadow 240ms ease, border-color 240ms ease; }
+.product-preview { box-shadow: var(--shadow-product); }
+.product-preview:focus-within { transform: none; }
+.feature-link svg { transition: translate var(--interaction-duration) var(--interaction-ease); }
+
+/* ----------------------------------------------------------------- drawers */
+
+.institution-drawer { --focus-outline: var(--primary); }
+.institution-drawer > button { right: auto; left: 16px; top: 12px; display: grid; width: 40px; height: 40px; place-items: center; }
+.institution-drawer :is(button, a, [tabindex]):focus-visible { outline: 3px solid var(--focus-outline); outline-offset: 3px; }
+.institution-drawer p { line-height: 1.8; }
+.institution-drawer h2, .institution-drawer h3 { font-family: var(--font-heading); letter-spacing: 0; }
+
+/* Sheet shell (Radix Dialog side=right behaviour, Alpine port). */
+.eu-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--modal-overlay);
+}
+.eu-sheet-panel {
+  position: fixed;
+  inset-block: 0;
+  right: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 620px;
+  height: 100dvh;
+  padding: 0;
+  background: var(--background);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-device);
+}
+.eu-sheet-close {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.375rem;
+  color: var(--muted-foreground);
+  opacity: 0.7;
+  transition: opacity 150ms ease;
+}
+.eu-sheet-close:hover { opacity: 1; }
+
+/* ------------------------------------------------------------------ motion */
+
+@keyframes content-reveal {
+  from { opacity: 0.65; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+[data-scroll-reveal].is-revealed > div { animation: content-reveal 420ms ease-out both; }
+@keyframes angle-reveal {
+  from { opacity: 0.35; transform: scaleY(0.65); }
+  to { opacity: 1; transform: scaleY(1); }
+}
+.landing-hero-angle.is-revealed, .landing-angle.is-revealed {
+  animation: angle-reveal 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .product-preview:hover { transform: translateY(-3px); border-color: var(--sky); }
+  .school-page :is(button, a.h-11, a.h-12):not(:disabled):not([aria-disabled="true"]):hover { translate: 0 -1px; }
+  .school-page .bento-card:is(button):not(:disabled):not([aria-disabled="true"]):hover { translate: 0 -3px; }
+  .school-page :is(.feature-link, nav a, a:not([data-slot]):not(.h-11):not(.h-12)):hover {
+    text-decoration-line: underline;
+    text-decoration-color: currentColor;
+    text-decoration-thickness: 1px;
+  }
+  .feature-link:hover svg { translate: -2px 0; }
+}
+.school-page :is(button, a):not(:disabled):not([aria-disabled="true"]):active {
+  translate: 0 0;
+  scale: 0.985;
+  opacity: 0.88;
+  transition-duration: 100ms;
+}
+.school-page .feature-link:active svg { translate: -1px 0; }
+@media (max-width: 1023px) {
+  .hero-dashboard > div { transform: none; }
+}
+
+/* ------------------------------------------------------------------- angles */
+
+.landing-hero { padding-bottom: 24px; }
+.landing-hero-angle, .landing-angle {
+  position: absolute;
+  inset-inline: 0;
+  height: 32px;
+  pointer-events: none;
+  z-index: 3;
+}
+.landing-hero-angle {
+  bottom: -1px;
+  transform-origin: bottom;
+  background: var(--background);
+  clip-path: polygon(0 100%, 100% 0, 100% 100%);
+}
+.landing-angle-top {
+  top: -1px;
+  transform-origin: top;
+  background: var(--soft);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+@media (max-width: 639px) {
+  .landing-hero-angle, .landing-angle { height: 20px; }
+}
+
+/* ------------------------------------------------------------ contact/footer */
+
+.contact-form { position: relative; }
+.contact-form::before { content: ""; position: absolute; inset-inline: 24px; inset-block-start: 0; height: 3px; background: var(--mint); }
+/* Identity rule: closes the contact block and opens the footer as its own zone. */
+.footer-identity-rule { position: relative; display: flex; justify-content: center; padding-block: 1.25rem; }
+.footer-identity-rule::before { content: ""; position: absolute; inset-inline: 0; top: 50%; height: 1px; background: linear-gradient(to left, transparent, color-mix(in oklab, var(--sky) 70%, transparent) 30%, color-mix(in oklab, var(--sky) 70%, transparent) 70%, transparent); }
+.footer-identity-rule span { position: relative; background: var(--ink-deep); padding-inline: 1.5rem; font-size: 11px; font-weight: 500; letter-spacing: 0.22em; text-transform: uppercase; color: color-mix(in oklab, var(--sky) 90%, transparent); }
+#white-label { --focus-outline: var(--mint); }
+#resources p[dir="ltr"], #white-label p[dir="ltr"] { text-align: right; }
+
+@media (max-width: 639px) {
+  .school-page .product-preview { padding: 16px; }
+  .school-page footer { padding-inline: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html, .school-page, .school-page * { scroll-behavior: auto !important; }
+  .school-page *, .school-page *::before, .school-page *::after, .institution-drawer, .institution-drawer *, .eu-sheet-overlay, .eu-sheet-panel { animation: none !important; transition: none !important; }
+  .school-page :is(button, a, .product-preview):hover, .feature-link:hover svg { transform: none; }
+  .school-page :is(button, a):is(:hover, :active), .school-page .feature-link:is(:hover, :active) svg { translate: none !important; scale: none !important; }
+}

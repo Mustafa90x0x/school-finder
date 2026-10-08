@@ -32,6 +32,7 @@ use App\Models\Subscription;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
 use App\Models\Visit;
+use Database\Seeders\Concerns\SeedsM04Pipeline;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
 
@@ -41,8 +42,17 @@ use Illuminate\Support\Str;
  */
 class DemoDataSeeder extends Seeder
 {
+    use SeedsM04Pipeline;
+
     public function run(): void
     {
+        // Repair Phase 0 (DEP-09): حارس ثانٍ لمن يستدعي هذا الـ seeder مباشرة
+        // (db:seed --class=DemoDataSeeder). `app()->environment()` يقرأ
+        // config('app.env') فيعمل مع config:cache بخلاف env().
+        if (app()->environment('production')) {
+            throw new \RuntimeException('DemoDataSeeder refuses to run when APP_ENV=production (demo accounts and fake records). Use `php artisan app:bootstrap`.');
+        }
+
         $organization = Organization::firstOrCreate(
             ['slug' => 'sf-school-finder'],
             [
@@ -108,15 +118,31 @@ class DemoDataSeeder extends Seeder
         $this->seedAcademicYears($organization);
         $this->seedOpportunities($organization);
         $this->seedApplications($organization);
+        $this->syncCrmStages($organization);
         $this->seedVisits($organization);
         $this->seedCapacities($organization);
         $this->seedFees($organization);
         $this->seedComms($organization);
         $this->seedOrgProfile($organization);
+        $this->seedOrgPublicProfileM06($organization);
         $this->seedCampaigns($organization);
+        $this->seedM07WizardCampaigns($organization);
         $this->seedTeam($organization);
         $this->seedSubscription($organization);
         $this->seedSettings($organization);
+        $this->seedM01M02Demo($organization);
+        $this->seedVisitAvailability($organization);
+        $this->seedM04Pipeline($organization); // M04: مسار القبول (لوحة التصميم ص 6، 16–23)
+        $this->seedM05Design($organization);
+        $this->seedM08SavedReports($organization, $admin);
+        $this->seedM09M10Demo($organization);
+        $this->seedM12CommsDemo($organization);
+        $this->seedDemoDocumentFiles($organization); // fx-adm: ملفات توضيحية للمستندات المرفوعة (معاينة/اعتماد)
+        $this->seedM12PreflightDemo($organization); // M12: تشغيل فحص ما قبل التشغيل تجريبي (ص 80)
+        // fx3-leads: الطلبات المنشأة مباشرةً في البيانات التجريبية (M04 وغيرها) لا تمر بـ ApplicationService،
+        // فتُزامَن مرحلة CRM «تم التحويل للتقديم» بالخدمة نفسها — تعريف واحد للشارة والعدادات.
+        app(\App\Services\OpportunityService::class)->syncConvertedFromApplications($admin, $organization->id);
+        $this->seedM11AdmissionFields($organization, $admin); // fx3-settings: حقول نموذج تقديم إضافية توضيحية (ص 65)
 
         $this->command?->info(sprintf(
             'حساب تجريبي: %s (كلمة المرور من .env: SF_ADMIN_PASSWORD)',
@@ -126,6 +152,33 @@ class DemoDataSeeder extends Seeder
             'حساب محدود الصلاحية: %s',
             env('SF_LIMITED_EMAIL', 'admissions@example.test')
         ));
+    }
+
+    /**
+     * fx3-settings — حقول المؤسسة الإضافية في نموذج التقديم (ص 65) حتى لا يبقى القسم فارغًا محليًا.
+     * بيانات توضيحية فقط: تُتخطى في الاختبارات، ولا تُضاف إن كان للمؤسسة حقول.
+     */
+    private function seedM11AdmissionFields(Organization $organization, User $admin): void
+    {
+        if (app()->runningUnitTests() || \App\Models\AdmissionFormField::where('organization_id', $organization->id)->exists()) {
+            return;
+        }
+
+        $branchId = Branch::where('organization_id', $organization->id)->where('code', 'NK')->value('id');
+
+        foreach ([
+            ['name' => 'الأخ أو الأخت في المدرسة', 'kind' => 'yes_no', 'is_required' => false, 'branch_id' => null, 'note' => 'يُستخدم في أولوية الأشقاء إن اعتمدتها السياسة'],
+            ['name' => 'اللغة الثانية المفضلة', 'kind' => 'list', 'is_required' => false, 'branch_id' => $branchId, 'note' => null],
+            ['name' => 'احتياج تعليمي أو صحي', 'kind' => 'long_text', 'is_required' => false, 'branch_id' => null, 'note' => null],
+            ['name' => 'جهة اتصال للطوارئ', 'kind' => 'phone', 'is_required' => true, 'branch_id' => null, 'note' => null],
+        ] as $i => $field) {
+            \App\Models\AdmissionFormField::create($field + [
+                'organization_id' => $organization->id,
+                'visible_to_guardian' => true,
+                'sort' => $i + 1,
+                'created_by' => $admin->id,
+            ]);
+        }
     }
 
     /* ------------------------------------------------------------------ */
@@ -206,11 +259,20 @@ class DemoDataSeeder extends Seeder
                 'updated_at' => $now,
             ]);
 
+            // C-3 (Phase 2): أول رسالة واردة هي الاستفسار (الجذر)، وما بعدها ردود ومتابعات في محادثته.
             $conversations = random_int(1, 3);
+            $root = null;
             foreach (range(1, $conversations) as $c) {
-                Inquiry::create([
+                // fx-leads: أحداث ماضية فقط — لا تواريخ مستقبلية لرسائل أُرسلت فعلاً (كانت addDays تُراكم على $now).
+                $sentAt = $now->copy()->addHours(6 * ($c - 1))->addMinutes(rand(0, 50));
+                if ($sentAt->gt(now()->subMinutes(10))) {
+                    $sentAt = now()->subMinutes(10 + 45 * ($conversations - $c + 1));
+                }
+                $message = Inquiry::create([
                     'organization_id' => $organization->id,
                     'opportunity_id' => $opportunity->id,
+                    'parent_id' => $root?->id,
+                    'processing_status' => $c === 1 ? 'new' : null,
                     'channel' => collect(config('schoolfinder.opportunity.channels'))->random(),
                     'direction' => $c % 2 === 0 ? 'out' : 'in',
                     'status' => collect(config('schoolfinder.opportunity.inquiry_statuses'))->random(),
@@ -220,12 +282,44 @@ class DemoDataSeeder extends Seeder
                             ? 'تم الرد على الاستفسار وتأكيد موعد الزيارة للتعرف على المرافق.'
                             : 'متابعة بعد الزيارة: هل اتخذتم قرار التسجيل؟'),
                     'sent_by' => $c % 2 === 0 ? $users[array_rand($users)] : null,
-                    'sent_at' => $now->addDays($c),
-                    'created_at' => $now->addDays($c),
-                    'updated_at' => $now->addDays($c),
+                    'sent_at' => $sentAt,
+                    'created_at' => $sentAt,
+                    'updated_at' => $sentAt,
                 ]);
+
+                $root ??= $message;
+
+                // رد صادر ناجح يجعل الاستفسار «تم الرد» — القاعدة نفسها في InquiryService.
+                if ($message->direction === 'out' && $message->status !== 'failed' && $root->processing_status === 'new') {
+                    $root->forceFill(['processing_status' => 'replied', 'replied_at' => $message->sent_at])->save();
+                }
             }
         }
+    }
+
+    /**
+     * C-1 (Phase 2): مرحلة CRM والنتيجة للبيانات التجريبية بالقواعد نفسها التي يطبّقها ترحيل
+     * 0020_01 على البيانات القائمة — دون مهام مصطنعة.
+     */
+    private function syncCrmStages(Organization $organization): void
+    {
+        $leads = Opportunity::where('organization_id', $organization->id);
+        $converted = Application::where('organization_id', $organization->id)->select('opportunity_id');
+
+        (clone $leads)->whereIn('id', $converted)->update(['crm_stage' => 'converted']);
+
+        foreach (['new' => 'new', 'contacted' => 'contacted', 'visit' => 'visit_booked'] as $legacy => $stage) {
+            (clone $leads)->whereNotIn('id', $converted)->where('status', $legacy)->update(['crm_stage' => $stage]);
+        }
+
+        (clone $leads)->whereNotIn('id', $converted)->whereNotIn('status', ['new', 'contacted', 'visit'])
+            ->update(['crm_stage' => 'contacted']);
+
+        (clone $leads)->where('status', 'rejected')->update([
+            'outcome' => 'closed',
+            'close_reason' => 'legacy:status_rejected',
+            'closed_at' => now(),
+        ]);
     }
 
     /* ------------------------------------------------------------------ */
@@ -262,6 +356,9 @@ class DemoDataSeeder extends Seeder
                 }
             }
 
+            // التسلسل الزمني: الإرسال أولًا، ثم رفع المستندات، ثم اعتمادها، ثم القرار.
+            $sentAt = now()->subDays(rand(21, 28))->setTime(rand(8, 15), rand(0, 59));
+
             $application = Application::create([
                 'organization_id' => $organization->id,
                 'opportunity_id' => $opportunity->id,
@@ -284,6 +381,8 @@ class DemoDataSeeder extends Seeder
                 'notes' => $index % 3 === 0 ? 'اكتملت بيانات الطالب من ملف العميل؛ يتبقى اعتماد المستندات.' : null,
                 'assigned_to' => $users[array_rand($users)],
                 'last_activity_at' => now()->subHours(rand(1, 90)),
+                'created_at' => $sentAt,
+                'updated_at' => $sentAt,
             ]);
 
             $this->seedApplicationDocuments($organization, $application, $index);
@@ -314,6 +413,8 @@ class DemoDataSeeder extends Seeder
                 default => 'missing',
             };
 
+            // الرفع بعد إرسال الطلب، والاعتماد بعد الرفع (لا يسبق الاعتمادُ الإرسال).
+            $submittedAt = $application->created_at->copy()->addHours(rand(1, 72));
             ApplicationDocument::create([
                 'organization_id' => $organization->id,
                 'application_id' => $application->id,
@@ -321,10 +422,65 @@ class DemoDataSeeder extends Seeder
                 'name' => $doc['name'],
                 'required' => $doc['required'],
                 'status' => $status,
-                'submitted_at' => in_array($status, ['submitted', 'approved'], true) ? now()->subDays(rand(1, 20)) : null,
-                'approved_at' => $status === 'approved' ? now()->subDays(rand(1, 10)) : null,
+                'submitted_at' => in_array($status, ['submitted', 'approved'], true) ? $submittedAt : null,
+                'approved_at' => $status === 'approved' ? $submittedAt->copy()->addDays(rand(1, 4)) : null,
             ]);
         }
+    }
+
+    /**
+     * fx-adm — المستند «المرفوع» في البيانات التوضيحية يحتاج ملفًا مخزَّنًا فعلًا، وإلا تعطّلت «معاينة»
+     * و«اعتماد» على كل الصفوف (لا يُعتمد مستند لا يُفتح). يُولَّد PDF توضيحي صغير لكل مستند مرفوع بلا ملف.
+     * لا يعمل داخل الاختبارات، ولا يتكرر (يتخطى ما له ملف).
+     */
+    private function seedDemoDocumentFiles(Organization $organization): void
+    {
+        if (app()->runningUnitTests()) {
+            return;
+        }
+
+        $disk = (string) config('schoolfinder.documents.disk', 'local');
+        ApplicationDocument::where('organization_id', $organization->id)
+            ->where('status', '!=', 'missing')->whereNull('path')
+            ->each(function (ApplicationDocument $d) use ($disk) {
+                $pdf = $this->demoPdf($d->name);
+                $path = 'documents/'.$d->organization_id.'/'.$d->id.'/'.\Illuminate\Support\Str::random(32).'.pdf';
+                \Illuminate\Support\Facades\Storage::disk($disk)->put($path, $pdf);
+                $d->forceFill([
+                    'disk' => $disk, 'path' => $path, 'original_name' => 'demo-'.$d->key.'.pdf', 'mime_type' => 'application/pdf',
+                    'size_bytes' => strlen($pdf), 'checksum' => hash('sha256', $pdf),
+                    'uploaded_at' => $d->submitted_at, 'quarantined_until' => null,
+                    'scan_result' => \App\Services\DocumentScanResult::CLEAN, 'scan_engine' => 'demo-seed',
+                    'scan_detail' => 'ملف توضيحي مولَّد محليًا', 'scanned_at' => $d->submitted_at,
+                ])->save();
+            });
+    }
+
+    /** PDF صالح من صفحة واحدة (نص لاتيني فقط؛ الخط القياسي لا يدعم العربية). */
+    private function demoPdf(string $title): string
+    {
+        $text = 'School Finder - demo document #'.substr(md5($title), 0, 6);
+        $stream = "BT /F1 18 Tf 72 720 Td ({$text}) Tj ET";
+        $objs = [
+            '<< /Type /Catalog /Pages 2 0 R >>',
+            '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+            '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+            '<< /Length '.strlen($stream)." >>\nstream\n{$stream}\nendstream",
+            '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+        ];
+        $out = "%PDF-1.4\n";
+        $offsets = [];
+        foreach ($objs as $i => $o) {
+            $offsets[] = strlen($out);
+            $out .= ($i + 1)." 0 obj\n{$o}\nendobj\n";
+        }
+        $xref = strlen($out);
+        $out .= "xref\n0 ".(count($objs) + 1)."\n0000000000 65535 f \n";
+        foreach ($offsets as $off) {
+            $out .= sprintf("%010d 00000 n \n", $off);
+        }
+
+        return $out."trailer\n<< /Size ".(count($objs) + 1)." /Root 1 0 R >>\nstartxref\n{$xref}\n%%EOF\n";
     }
 
     /* ------------------------------------------------------------------ */
@@ -352,16 +508,24 @@ class DemoDataSeeder extends Seeder
             $scheduledAt = match ($status) {
                 'completed' => $today->copy()->subDays(rand(1, 12))->setTime(rand(8, 14), rand(0, 59)),
                 'scheduled' => $index % 2 === 0
-                    ? $today->copy()->setTime($index + 9, 0)
-                    : $today->copy()->addDays(rand(1, 6))->setTime(rand(9, 15), 0),
-                default => $today->copy()->addDays(rand(1, 6))->setTime(rand(9, 15), 0),
+                    ? $today->copy()->setTime(9 + intdiv($index, 2), 0)
+                    : $today->copy()->addDays(rand(1, 5))->setTime(rand(9, 12), 0),
+                default => $today->copy()->addDays(rand(1, 5))->setTime(rand(9, 12), 0),
             };
+            // fx3-leads: لا يُحجز في البيانات التجريبية على عطلة الأسبوع (الجمعة/السبت مغلقان في توافر الفروع،
+            // و«غدًا 10:30» في يوم مغلق تعارضٌ حقيقي يُحتسب) — يُزاح الموعد إلى أقرب يوم عمل في الاتجاه نفسه.
+            while (in_array(strtolower($scheduledAt->format('D')), ['fri', 'sat'], true)) {
+                $scheduledAt->addDays($status === 'completed' ? -1 : 1);
+            }
 
-            Visit::create([
+            $visit = Visit::create([
                 'organization_id' => $organization->id,
                 'opportunity_id' => $opportunity->id,
                 'branch_id' => $opportunity->branch_id,
+                'type' => $index === 3 ? 'scheduled_call' : 'school_visit',
                 'scheduled_at' => $scheduledAt,
+                // موعد مجدول من كل اثنين مؤكد مع ولي الأمر (تقويم M03: محجوزة / مؤكدة).
+                'confirmed_at' => $status === 'scheduled' && $index % 2 === 0 ? now()->subHour() : null,
                 'duration_minutes' => (int) config('schoolfinder.admissions.visit_duration_minutes', 45),
                 'location' => collect(['مبنى الإدارة', 'مبنى الروضة والابتدائي', 'القاعة الرئيسية'])->random(),
                 'responsible_id' => $users[array_rand($users)],
@@ -370,7 +534,116 @@ class DemoDataSeeder extends Seeder
                 'cancel_reason' => $status === 'cancelled' ? 'اعتذار ولي الأمر عن الموعد' : null,
                 'notes' => $status === 'completed' ? 'انطباع إيجابي؛ تمت جولة على المرافق وعرض الأقسام.' : null,
             ]);
+            $this->backdateVisitBooking($visit);
         }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* M03 (لوحة التصميم ص 12–15): توافر الفروع ومواعيد بدورة حياة كاملة    */
+    /* ------------------------------------------------------------------ */
+
+    /**
+     * بيانات عرض محلية فقط: لا تعمل داخل الاختبارات، لأن توافراً مضبوطاً يفرض ساعات العمل والسعة
+     * على كل حجز، واختبارات الحجز القائمة تحجز في أوقات حرة. اختبارات M03 تضبط التوافر بنفسها.
+     */
+    private function seedVisitAvailability(Organization $organization): void
+    {
+        if (app()->runningUnitTests() || \App\Models\VisitWeeklyHour::where('organization_id', $organization->id)->exists()) {
+            return;
+        }
+
+        $users = User::where('organization_id', $organization->id)->where('is_active', true)->orderBy('id')->get();
+        $branches = Branch::where('organization_id', $organization->id)->orderBy('id')->get();
+        $opportunities = Opportunity::where('organization_id', $organization->id)->whereNotIn('status', ['rejected'])->orderBy('id')->get();
+
+        foreach ($branches as $i => $branch) {
+            foreach (['sat', 'sun', 'mon', 'tue', 'wed', 'thu', 'fri'] as $weekday) {
+                $open = in_array($weekday, ['sun', 'mon', 'tue', 'wed', 'thu'], true);
+                \App\Models\VisitWeeklyHour::create([
+                    'organization_id' => $organization->id, 'branch_id' => $branch->id, 'weekday' => $weekday,
+                    'is_open' => $open, 'opens_at' => $open ? '08:00' : null, 'closes_at' => $open ? ($weekday === 'wed' ? '13:00' : '15:00') : null,
+                ]);
+            }
+            \App\Models\VisitBranchSetting::create(['organization_id' => $organization->id, 'branch_id' => $branch->id, 'concurrent_capacity' => 2]);
+
+            $holiday = now()->addDays(8 + $i);
+            while (in_array(strtolower($holiday->format('D')), ['fri', 'sat'], true)) {
+                $holiday->addDay();
+            }
+            \App\Models\VisitAvailabilityException::create(['organization_id' => $organization->id, 'branch_id' => $branch->id, 'date' => $holiday->toDateString(), 'reason' => 'إجازة الفرع']);
+            \App\Models\VisitAvailabilityException::create(['organization_id' => $organization->id, 'branch_id' => $branch->id, 'date' => $holiday->copy()->addDays(2)->toDateString(), 'starts_at' => '09:00', 'ends_at' => '12:00', 'reason' => 'صيانة المبنى']);
+
+            foreach ($users->take(2) as $j => $user) {
+                \App\Models\VisitCoordinator::create(['organization_id' => $organization->id, 'branch_id' => $branch->id, 'user_id' => $user->id, 'concurrent_capacity' => 2 - $j]);
+            }
+        }
+
+        // مواعيد إضافية موزعة: قادمة (محجوزة/مؤكدة/معاد جدولتها)، سابقة تمت بنتيجة، لم يحضر، ملغاة بسبب.
+        $workday = function (int $offset, int $hour, int $minute = 0) {
+            $d = now()->addDays($offset);
+            while (in_array(strtolower($d->format('D')), ['fri', 'sat'], true)) {
+                $d->addDays($offset >= 0 ? 1 : -1);
+            }
+
+            return $d->setTime($hour, $minute);
+        };
+        $plan = [
+            [1, 9, 30, 'confirmed'], [1, 11, 0, 'booked'], [2, 10, 0, 'booked'], [3, 12, 0, 'confirmed', 'rescheduled'],
+            [4, 9, 0, 'booked'], [-1, 11, 0, 'done', 'سألت عن المواصلات والأنشطة؛ تتابع بعد أسبوع'],
+            [-3, 10, 0, 'done', 'جاهزة لبدء التقديم؛ أُرسل رابط النموذج'], [-5, 13, 30, 'no_show'],
+            [-6, 9, 0, 'cancelled', 'ألغت الأسرة قبل الموعد', 'guardian'], [-8, 11, 30, 'done', 'أبدت الأسرة اهتمامًا وطلبت دليل الرسوم'],
+            [-9, 10, 30, 'cancelled', 'تعارض مع المنسق وأُعيد العرض', 'school'], [-12, 9, 30, 'done', null],
+        ];
+
+        foreach ($plan as $k => $row) {
+            $opportunity = $opportunities[($k + 6) % max(1, $opportunities->count())] ?? null;
+            if (! $opportunity) {
+                break;
+            }
+            [$offset, $hour, $minute, $state] = $row;
+            $at = $workday($offset, $hour, $minute);
+            $user = $users[$k % max(1, $users->count())] ?? null;
+            $done = in_array($state, ['done', 'no_show'], true);
+
+            $visit = Visit::create([
+                'organization_id' => $organization->id,
+                'opportunity_id' => $opportunity->id,
+                'branch_id' => $opportunity->branch_id,
+                'type' => $k % 5 === 4 ? 'scheduled_call' : 'school_visit',
+                'scheduled_at' => $at,
+                'previous_scheduled_at' => ($row[4] ?? null) === 'rescheduled' ? $at->copy()->subDay()->setTime(9, 0) : null,
+                'rescheduled_count' => ($row[4] ?? null) === 'rescheduled' ? 1 : 0,
+                'confirmed_at' => in_array($state, ['confirmed', 'done'], true) ? $at->copy()->subDay()->min(now()->subHour()) : null,
+                'duration_minutes' => 45,
+                'location' => 'مبنى الإدارة',
+                'expected_attendees' => 2,
+                'responsible_id' => $user?->id,
+                'status' => $done ? 'completed' : ($state === 'cancelled' ? 'cancelled' : 'scheduled'),
+                'result' => $state === 'done' ? 'attended' : ($state === 'no_show' ? 'no_show' : 'pending'),
+                'outcome_notes' => $state === 'done' ? ($row[4] ?? null) : null,
+                'outcome_recorded_at' => $done ? $at->copy()->addMinutes(50) : null,
+                'outcome_recorded_by' => $done ? $user?->id : null,
+                'cancel_reason' => $state === 'cancelled' ? $row[4] : null,
+                'cancelled_at' => $state === 'cancelled' ? $at->copy()->subDay() : null,
+                'cancelled_by' => $state === 'cancelled' ? $user?->id : null,
+                'cancelled_by_party' => $state === 'cancelled' ? $row[5] : null,
+                'notes' => 'اهتمام بالمواصلات ورسوم الأخوة',
+            ]);
+            $this->backdateVisitBooking($visit);
+        }
+    }
+
+    /**
+     * fx3-leads: وقت الحجز في البيانات التجريبية قبل الموعد وقبل التأكيد/الإلغاء ولا يتجاوز الآن
+     * — فيقرأ «النشاط» (ص 8) حدث «حجز زيارة» في مكانه الزمني الصحيح.
+     */
+    private function backdateVisitBooking(Visit $visit): void
+    {
+        $booked = $visit->scheduled_at->copy()->subDays(2)->setTime(9, 15)
+            ->min(now()->subHours(3))
+            ->min($visit->confirmed_at ?? now())
+            ->min($visit->cancelled_at ?? now());
+        $visit->forceFill(['created_at' => $booked, 'updated_at' => $booked])->saveQuietly();
     }
 
     /* ------------------------------------------------------------------ */
@@ -655,6 +928,110 @@ class DemoDataSeeder extends Seeder
     }
 
     /* ------------------------------------------------------------------ */
+    /* M06 لوحة التصميم (ص 28–37): الصفحة العامة، الفروع، البرامج، الخدمات،   */
+    /* الوسائط، الردود، المتابعون، الشهادات، ولقطة الإصدار المنشور              */
+    /* ------------------------------------------------------------------ */
+
+    private function seedOrgPublicProfileM06(Organization $organization): void
+    {
+        $orgId = $organization->id;
+        $admin = User::where('organization_id', $orgId)->where('email', env('SF_ADMIN_EMAIL', 'admin@example.test'))->first();
+        $branches = Branch::where('organization_id', $orgId)->orderBy('id')->get();
+        if ($branches->isEmpty()) {
+            return;
+        }
+
+        \App\Models\OrganizationPublicProfile::firstOrCreate(['organization_id' => $orgId], [
+            'legal_name' => 'شركة المدارس التوضيحية للتعليم',
+            'city' => 'الرياض',
+            'display_languages' => 'ar_en',
+            'social_links' => ['https://x.com/school-finder-demo'],
+            'description_en' => 'An illustrative school used to demonstrate the organization dashboard.',
+            'admission_policy' => 'يُقبل الطلاب وفق الطاقة الاستيعابية المعتمدة لكل صف، مع أولوية للأشقاء. تفاصيل المستندات والمقابلة تُرسل بعد بدء التقديم.',
+        ]);
+
+        // الصفحة العامة للفروع: الأول مكتمل، الثاني بلا وصف (اختياري افتراضيًا: «لا وصف بعد»؛ إلزامي: «مسودة — الوصف ناقص»).
+        foreach ($branches as $i => $branch) {
+            if ($branch->address === null && $branch->phone === null) {
+                $branch->update(['address' => $i === 0 ? 'الرياض — حي العليا — شارع الملك فهد' : 'الرياض — حي النخيل — طريق الأمير تركي', 'phone' => '+966 11 000 000' . ($i + 1)]);
+            }
+            \App\Models\BranchPublicProfile::firstOrCreate(['branch_id' => $branch->id], [
+                'organization_id' => $orgId,
+                'public_description' => $i === 0 ? 'المبنى الرئيسي للمؤسسة، يضم المراحل الثلاث ومرافق الأنشطة.' : null,
+                'reception_hours' => 'الأحد إلى الخميس · 08:00 – 14:00',
+            ]);
+        }
+        $ids = $branches->pluck('id')->all();
+        $first = [$ids[0]];
+
+        // فروع كل برنامج تطابق فروع المقاعد المعتمدة لمرحلته (seedCapacities يعتمد الثانوي في كل الفروع).
+        $programDetails = [
+            'initial' => ['curriculum' => 'وطني', 'languages' => 'عربي · إنجليزي', 'grades' => ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس'], 'branch_ids' => $ids],
+            'middle' => ['curriculum' => 'وطني', 'languages' => 'عربي · إنجليزي', 'grades' => ['الأول المتوسط', 'الثاني المتوسط', 'الثالث المتوسط'], 'branch_ids' => $ids],
+            'secondary' => ['curriculum' => 'وطني', 'languages' => 'عربي', 'grades' => ['الأول الثانوي', 'الثاني الثانوي', 'الثالث الثانوي'], 'branch_ids' => $ids],
+        ];
+        foreach ($programDetails as $stage => $fields) {
+            OrganizationProgram::where('organization_id', $orgId)->where('stage', $stage)->whereNull('curriculum')
+                ->get()->each(fn ($p) => $p->update($fields + ['admission_status' => 'open']));
+        }
+        OrganizationProgram::firstOrCreate(['organization_id' => $orgId, 'name' => 'البرنامج الدولي — مقترح'], [
+            'stage' => 'secondary', 'languages' => 'إنجليزي', 'admission_status' => 'future', 'grades' => ['الأول الثانوي'],
+            'branch_ids' => [end($ids)], 'description' => 'برنامج مستقبلي موصوف دون فتح تقديم.', 'is_active' => true, 'sort' => 9,
+        ]);
+
+        $facilityBranches = ['library' => $ids, 'lab' => $first, 'gym' => $ids, 'playground' => [end($ids)]];
+        OrganizationFacility::where('organization_id', $orgId)->whereNull('branch_ids')->get()
+            ->each(fn ($f) => $f->update(['kind' => 'facility', 'branch_ids' => $facilityBranches[$f->type] ?? $first]));
+        foreach ([
+            ['name' => 'النقل المدرسي', 'type' => 'transport', 'kind' => 'service', 'status' => 'active', 'status_note' => 'حسب الخط', 'branch_ids' => $ids, 'notes' => '4 خطوط', 'sort' => 10],
+            ['name' => 'الأنشطة بعد اليوم الدراسي', 'type' => 'activities', 'kind' => 'service', 'status' => 'active', 'branch_ids' => $first, 'sort' => 11],
+            ['name' => 'الجولة الافتراضية', 'type' => 'virtual_tour', 'kind' => 'digital', 'status' => 'unavailable', 'branch_ids' => [], 'sort' => 12],
+        ] as $row) {
+            OrganizationFacility::firstOrCreate(['organization_id' => $orgId, 'name' => $row['name']], $row);
+        }
+
+        OrganizationMedia::where('organization_id', $orgId)->whereIn('type', ['logo', 'photo'])->whereNull('alt_text')
+            ->get()->each(fn ($m) => $m->update(['alt_text' => 'صورة ' . ($m->title ?? $m->type)]));
+        $building = OrganizationMedia::where('organization_id', $orgId)->where('type', 'photo')->first();
+        if ($building) {
+            \App\Models\BranchPublicProfile::where('branch_id', $ids[0])->whereNull('cover_media_id')->update(['cover_media_id' => $building->id]);
+        }
+
+        // المراجعات: فرع لكل مراجعة، وردّان علنيّان.
+        OrganizationReview::where('organization_id', $orgId)->whereNull('branch_id')->orderBy('id')->get()
+            ->each(function ($r, $i) use ($ids, $admin) {
+                $r->update(['branch_id' => $ids[$i % count($ids)]] + ($i < 2 ? [
+                    'reply_text' => $i === 0 ? 'شكرًا لكم. سعدنا باستقبالكم، ونتمنى لأبنائكم عامًا موفقًا.' : 'شكرًا لملاحظتكم، ونعمل على تحسين تجربة الزيارة.',
+                    'replied_at' => now()->subDays(3 - $i), 'replied_by' => $admin?->id,
+                ] : []));
+            });
+
+        // المتابعون: إشارات اهتمام مشاركة (مرحلة/فرع) ونمو موزع على الأشهر الستة الأخيرة.
+        $stages = ['initial', 'initial', 'middle', 'secondary'];
+        OrganizationFollower::where('organization_id', $orgId)->whereNull('interest_stage')->orderBy('id')->get()
+            ->each(fn ($f, $i) => $f->update(['interest_stage' => $stages[$i % 4], 'branch_id' => $ids[$i % count($ids)]]));
+        if (OrganizationFollower::where('organization_id', $orgId)->count() < 12) {
+            foreach (range(1, 14) as $n) {
+                OrganizationFollower::create([
+                    'organization_id' => $orgId, 'name' => 'متابع ' . $n, 'contact' => 'follower' . $n . '@example.test',
+                    'source' => ['website', 'social', 'referral', 'event'][$n % 4], 'interest_stage' => $stages[$n % 4],
+                    'branch_id' => $ids[$n % count($ids)], 'followed_at' => now()->subDays(12 * $n + 3),
+                ]);
+            }
+        }
+
+        \App\Models\OrganizationCredential::firstOrCreate(['organization_id' => $orgId, 'title' => 'اعتماد هيئة تقويم التعليم'], [
+            'issuer' => 'هيئة تقويم التعليم والتدريب', 'expires_at' => now()->addDays(45)->toDateString(), 'created_by' => $admin?->id,
+        ]);
+
+        // لقطة الإصدار المنشور (لشارات «منشورة/مسودة» والمقارنة والاستعادة).
+        $log = OrganizationPublishLog::where('organization_id', $orgId)->where('action', 'published')->latest('id')->first();
+        if ($log && empty($log->snapshot)) {
+            $log->update(['snapshot' => app(\App\Services\OrgVersionService::class)->capture($organization), 'changes_summary' => 'النسخة الأولى من الملف العام']);
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
     /* M07 الإعلانات الذكية                                                  */
     /* ------------------------------------------------------------------ */
 
@@ -670,45 +1047,65 @@ class DemoDataSeeder extends Seeder
 
         $branchIds = Branch::where('organization_id', $organization->id)->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
 
+        // حملات بصيغة المعالج: غير المسودة لها باقة (ومنها مواضع الظهور) وفترة ≤ max_days واستهداف ومحتوى.
+        // لا دفع مُدّعى: الأسعار قرار معلّق، فالحالة الصادقة «طُلب الدفع للموافقة» (payment_requested_at) بلا مبلغ ولا فاتورة.
+        $year = \App\Models\AcademicYear::where('organization_id', $organization->id)->where('is_current', true)->first();
+        $geo = \App\Services\CampaignService::geography($organization);
+        $branches = Branch::where('organization_id', $organization->id)->orderBy('sort')->orderBy('id')->get()->keyBy('id');
+        $place = function (int $branchId) use ($geo, $branches): array {
+            $address = (string) $branches->get($branchId)?->address;
+            $gov = collect(array_keys($geo))->first(fn ($g) => $address !== '' && mb_strpos($address, (string) $g) !== false) ?? array_key_first($geo);
+            $areas = $gov !== null ? ($geo[$gov] ?? []) : [];
+            $area = collect($areas)->keys()->first(fn ($a) => collect($areas[$a])->contains(fn ($n) => mb_strpos($address, (string) $n) !== false))
+                ?? array_key_first($areas);
+
+            return ['governorate' => $gov, 'area' => $area, 'neighborhoods' => []];
+        };
+        $live = fn (int $branchId, string $outcome, array $stages, string $package, int $from, int $to) => [
+            ...$place($branchId), 'branch_id' => $branchId, 'academic_year_id' => $year?->id, 'outcome' => $outcome,
+            'cta' => config('schoolfinder.campaigns.outcomes.'.$outcome.'.cta'), 'stages' => $stages, 'curricula' => [],
+            'package' => $package, 'start_at' => now()->addDays($from)->toDateString(), 'end_at' => now()->addDays($to)->toDateString(),
+            'payment_requested_at' => now()->addDays($from - 1), 'payment_requested_by' => $admin?->id, 'budget' => null,
+        ];
+
         $rows = [
             [
                 'name' => 'التسجيل المبكر 2027',
                 'objective' => 'enrollment',
                 'status' => 'active',
-                'channels' => ['google', 'meta', 'whatsapp'],
+                'channels' => ['schoolfinder'],
                 'target_grades' => ['الأول الابتدائي', 'الأول المتوسط'],
                 'target_branches' => $branchIds,
-                'budget' => 45000.00,
                 'currency' => 'SAR',
-                'start_at' => now()->subDays(10)->toDateString(),
-                'end_at' => now()->addDays(20)->toDateString(),
                 'goal_leads' => 120,
-                'launched_at' => now()->subDays(10),
+                'launched_at' => now()->subDays(3),
+                'headline' => 'التسجيل المبكر مفتوح الآن',
+                'body' => 'ابدأ طلب التقديم للعام الدراسي الجديد واحجز مقعدًا مبكرًا.',
                 'notes' => 'فترة التسجيل المبكر للعام الدراسي الجديد — باقات خصم للأخوة.',
+                ...$live($branchIds[0], 'application', ['primary', 'prep'], 'growth', -3, 3),
             ],
             [
                 'name' => 'جولة أولياء الأمور',
                 'objective' => 'events',
                 'status' => 'paused',
-                'channels' => ['whatsapp', 'sms'],
+                'channels' => ['schoolfinder'],
                 'target_grades' => ['الثالث المتوسط', 'الأول الثانوي'],
                 'target_branches' => [$branchIds[0]],
-                'budget' => 8000.00,
                 'currency' => 'SAR',
-                'start_at' => now()->toDateString(),
-                'end_at' => now()->addDays(14)->toDateString(),
                 'goal_leads' => 40,
                 'launched_at' => now()->subDays(2),
+                'headline' => 'جولة أولياء الأمور في المدرسة',
+                'body' => 'سجّل حضورك في جولة التعريف بالمرافق والبرامج.',
                 'notes' => 'دعوات لزيارة المدرسة خلال أيام الجولة — أُوقفت مؤقتاً بانتظار تأكيد المواعيد.',
+                ...$live($branchIds[0], 'event', ['prep', 'secondary'], 'starter', -2, 4),
             ],
             [
                 'name' => 'حملة المعرض التعليمي',
                 'objective' => 'awareness',
                 'status' => 'draft',
-                'channels' => ['radio', 'billboard', 'google'],
+                'channels' => [],
                 'target_grades' => ['الأول الابتدائي', 'الثاني الابتدائي', 'الثالث المتوسط'],
                 'target_branches' => $branchIds,
-                'budget' => 20000.00,
                 'currency' => 'SAR',
                 'goal_leads' => 60,
                 'notes' => 'مسودة — تكتمل بعد اعتماد موعد المعرض.',
@@ -717,17 +1114,17 @@ class DemoDataSeeder extends Seeder
                 'name' => 'تكثيف الحجوزات 2026',
                 'objective' => 'leads',
                 'status' => 'ended',
-                'channels' => ['meta', 'google'],
+                'channels' => ['schoolfinder'],
                 'target_grades' => ['الأول الابتدائي'],
-                'target_branches' => [$branchIds[1]],
-                'budget' => 15000.00,
+                'target_branches' => [$branchIds[1] ?? $branchIds[0]],
                 'currency' => 'SAR',
-                'start_at' => now()->subDays(45)->toDateString(),
-                'end_at' => now()->subDays(3)->toDateString(),
                 'goal_leads' => 80,
                 'launched_at' => now()->subDays(45),
-                'ended_at' => now()->subDays(3),
+                'ended_at' => now()->subDays(38),
+                'headline' => 'احجز زيارة للفرع',
+                'body' => 'تعرّف على الفرع والبرامج قبل بدء التقديم.',
                 'notes' => 'انتهت — النتائج تنعكس في التقارير عبر الإسناد اليدوي.',
+                ...$live($branchIds[1] ?? $branchIds[0], 'visit', ['primary'], 'starter', -45, -39),
             ],
         ];
 
@@ -804,6 +1201,56 @@ class DemoDataSeeder extends Seeder
     /* الفريق والصلاحيات M09                                                 */
     /* ------------------------------------------------------------------ */
 
+    /**
+     * M07 (تصاميم 38–44) — حملات بصيغة المعالج (باقة · فترة · استهداف · محتوى) للعرض المحلي فقط.
+     * لا تُزرع في الاختبارات حتى لا تغيّر حسابات السعة والعدّادات فيها. لا مبالغ: السعر قرار معلّق.
+     */
+    private function seedM07WizardCampaigns(Organization $organization): void
+    {
+        if (app()->runningUnitTests() || AdsCampaign::where('organization_id', $organization->id)->where('name', 'أيام التسجيل المفتوحة')->exists()) {
+            return;
+        }
+
+        $admin = User::where('organization_id', $organization->id)->where('email', env('SF_ADMIN_EMAIL', 'admin@example.test'))->first();
+        $branch = Branch::where('organization_id', $organization->id)->orderBy('id')->first();
+        $year = \App\Models\AcademicYear::where('organization_id', $organization->id)->where('is_current', true)->first();
+        if (! $branch || ! $year) {
+            return;
+        }
+
+        // الموقع من جغرافيا دولة المؤسسة ومدينة الفرع (لا مدينة من دولة أخرى).
+        $geoFor = function (Branch $branch) use ($organization): array {
+            $geo = \App\Services\CampaignService::geography($organization);
+            $address = (string) $branch->address;
+            $gov = collect(array_keys($geo))->first(fn ($g) => $address !== '' && mb_strpos($address, (string) $g) !== false) ?? array_key_first($geo);
+            $areas = $gov !== null ? ($geo[$gov] ?? []) : [];
+            $area = collect($areas)->keys()->first(fn ($a) => collect($areas[$a])->contains(fn ($n) => mb_strpos($address, (string) $n) !== false))
+                ?? array_key_first($areas);
+
+            return ['governorate' => $gov, 'area' => $area, 'neighborhoods' => $area ? array_slice($areas[$area], 0, 3) : []];
+        };
+        $base = [
+            'organization_id' => $organization->id, 'created_by' => $admin?->id, 'objective' => 'leads', 'outcome' => 'visit',
+            'branch_id' => $branch->id, 'target_branches' => [$branch->id], 'academic_year_id' => $year->id,
+            ...$geoFor($branch),
+            'stages' => ['kg'], 'curricula' => ['languages'], 'cta' => 'book_visit', 'channels' => ['schoolfinder'], 'currency' => 'EGP',
+            'headline' => 'احجز مكان طفلك في KG', 'body' => 'تعرف على الفرع والبرامج واحجز زيارة قبل بدء التقديم.',
+        ];
+        $d = fn (int $n) => now()->addDays($n)->toDateString();
+
+        $rows = [
+            ['name' => 'أيام التسجيل المفتوحة', 'status' => 'active', 'package' => 'pro', 'start_at' => $d(-5), 'end_at' => $d(1), 'launched_at' => now()->subDays(5), 'payment_requested_at' => now()->subDays(6), 'payment_requested_by' => $admin?->id],
+            ['name' => 'رياض الأطفال — خريف '.now()->year, 'status' => 'active', 'package' => 'growth', 'start_at' => $d(-3), 'end_at' => $d(3), 'launched_at' => now()->subDays(3), 'payment_requested_at' => now()->subDays(4), 'payment_requested_by' => $admin?->id],
+            ['name' => 'الانتقال من مدرسة أخرى', 'status' => 'paused', 'package' => 'starter', 'stages' => ['primary'], 'outcome' => 'inquiry', 'cta' => 'send_inquiry', 'start_at' => $d(-2), 'end_at' => $d(4), 'launched_at' => now()->subDays(2), 'payment_requested_at' => now()->subDays(3), 'payment_requested_by' => $admin?->id],
+            ['name' => 'حملة الإعدادي — مسودة', 'status' => 'draft', 'stages' => ['prep'], 'headline' => null, 'body' => null],
+            ['name' => 'عرض المقاعد الأخيرة', 'status' => 'ended', 'package' => 'starter', 'start_at' => $d(-30), 'end_at' => $d(-24), 'launched_at' => now()->subDays(30), 'ended_at' => now()->subDays(23), 'payment_requested_at' => now()->subDays(31), 'payment_requested_by' => $admin?->id],
+        ];
+
+        foreach ($rows as $row) {
+            AdsCampaign::create([...$base, ...$row]);
+        }
+    }
+
     protected function seedTeam(Organization $organization): void
     {
         $service = app(\App\Services\TeamService::class);
@@ -856,8 +1303,9 @@ class DemoDataSeeder extends Seeder
         $nk = Branch::where('organization_id', $organization->id)->where('code', 'NK')->value('id');
 
         $assignments = [
-            ['user' => $createdMembers->get('registrar@example.test'), 'role' => $createdRoles->get('acceptance-coordinator'), 'branches' => []],
-            ['user' => $createdMembers->get('branch-nk@example.test'), 'role' => $createdRoles->get('branch-supervisor'), 'branches' => [$nk => 1]],
+            // S-1: «كل الفروع» إشارة صريحة (all_branches)، لا قائمة فارغة.
+            ['user' => $createdMembers->get('registrar@example.test'), 'role' => $createdRoles->get('acceptance-coordinator'), 'all_branches' => true, 'branches' => []],
+            ['user' => $createdMembers->get('branch-nk@example.test'), 'role' => $createdRoles->get('branch-supervisor'), 'all_branches' => false, 'branches' => [$nk => 1]],
         ];
 
         foreach ($assignments as $attrs) {
@@ -870,6 +1318,7 @@ class DemoDataSeeder extends Seeder
                 $service->storeScope($admin, [
                     'user_id' => $attrs['user']->id,
                     'role_id' => $attrs['role']->id,
+                    'all_branches' => $attrs['all_branches'],
                     'branches' => $attrs['branches'],
                 ]);
             }
@@ -887,7 +1336,7 @@ class DemoDataSeeder extends Seeder
         // خطط عامة (is_global) — للقراءة فقط من جميع المؤسسات.
         $globalPlans = [
             [
-                'key' => 'starter', 'name' => 'لينة Starter', 'sort' => 10,
+                'key' => 'starter', 'name' => 'البداية', 'sort' => 10,
                 'description' => 'خطة البداية للمؤسسات الصغيرة.',
                 'price_monthly' => 0, 'price_annual' => 0,
                 'max_users' => 3, 'max_branches' => 1,
@@ -897,7 +1346,7 @@ class DemoDataSeeder extends Seeder
                 'features' => ['عضو واحد نشط', 'فرع واحد', 'تقارير أساسية'],
             ],
             [
-                'key' => 'professional', 'name' => 'احترافية Professional', 'sort' => 20,
+                'key' => 'professional', 'name' => 'الاحترافية', 'sort' => 20,
                 'description' => 'الخطة الأكثر استخداماً للمدارس النشطة.',
                 'price_monthly' => 1499, 'price_annual' => 14990,
                 'max_users' => 10, 'max_branches' => 5,
@@ -907,14 +1356,14 @@ class DemoDataSeeder extends Seeder
                 'features' => ['10 مستخدمين', 'خمسة فروع', 'إعلانات ذكية', 'تقارير متقدمة'],
             ],
             [
-                'key' => 'enterprise', 'name' => 'المؤسسات Enterprise', 'sort' => 30,
+                'key' => 'enterprise', 'name' => 'المؤسسات', 'sort' => 30,
                 'description' => 'سقوف غير محدودة لمجموعات التعليم الكبرى.',
                 'price_monthly' => 3999, 'price_annual' => 39990,
                 'max_users' => null, 'max_branches' => null,
                 'max_leads' => null, 'max_visits' => null,
                 'max_applications' => null, 'max_seats' => null, 'max_campaigns' => null,
                 'storage_mb' => '50 GB',
-                'features' => ['مستخدمون غير محدودين', 'فروع غير محدودة', 'خدمة أولوية', 'API مخصصة'],
+                'features' => ['مستخدمون غير محدودين', 'فروع غير محدودة', 'خدمة أولوية', 'واجهة برمجية مخصصة'],
             ],
         ];
 
@@ -1050,6 +1499,187 @@ class DemoDataSeeder extends Seeder
                 'status' => $attrs['status'],
                 'done_at' => $attrs['done_at'] ?? null,
                 'sort' => $attrs['sort'],
+            ]);
+        }
+    }
+
+    /**
+     * m01m02 — بيانات عرض محلية لشاشات المهام والمكالمات والملاحظات (لوحة التصميم ص 1–2، 7–11، 69).
+     * لا تعمل داخل الاختبارات حتى لا تغيّر أساس أعدادها. تُكتب مباشرة كسجلات عادية (لا تدقيق مخترَع).
+     */
+    private function seedM01M02Demo(Organization $organization): void
+    {
+        if (app()->runningUnitTests() || \App\Models\OpportunityTask::where('organization_id', $organization->id)->exists()) {
+            return;
+        }
+
+        $leads = Opportunity::where('organization_id', $organization->id)->where('outcome', 'open')
+            ->whereNotNull('assigned_to')->orderBy('id')->get();
+        $titles = ['مكالمة متابعة', 'إرسال دليل الرسوم', 'تأكيد موعد الزيارة', 'متابعة المستندات', 'الرد على استفسار'];
+        $dues = [now()->subDays(2), now()->subHours(5), now()->addHours(3), now()->addDays(3), now()->addDays(12)];
+
+        foreach ($leads->take(5)->values() as $i => $lead) {
+            \App\Models\OpportunityTask::create([
+                'organization_id' => $organization->id, 'opportunity_id' => $lead->id, 'title' => $titles[$i],
+                'due_at' => $dues[$i], 'status' => $i === 2 ? 'in_progress' : 'open',
+                'started_at' => $i === 2 ? now()->subHour() : null,
+                'assigned_to' => $lead->assigned_to, 'created_by' => $lead->assigned_to,
+            ]);
+            if ($i < 2) {
+                \App\Models\OpportunityTask::create([
+                    'organization_id' => $organization->id, 'opportunity_id' => $lead->id, 'title' => 'حجز موعد الزيارة',
+                    'due_at' => now()->subDays(4), 'status' => 'done', 'completed_at' => now()->subDays(4),
+                    'result' => 'حُجزت زيارة مدرسية', 'assigned_to' => $lead->assigned_to, 'created_by' => $lead->assigned_to,
+                ]);
+            }
+        }
+
+        foreach ($leads->take(3) as $i => $lead) {
+            \App\Models\OpportunityCall::create([
+                'organization_id' => $organization->id, 'opportunity_id' => $lead->id, 'direction' => 'out',
+                'connected' => $i !== 1, 'duration_minutes' => $i !== 1 ? 4 + $i : null,
+                'summary' => $i !== 1 ? 'طلبت زيارة للتعرف على المرافق' : null,
+                'called_at' => now()->subDays($i + 1)->setTime(14, 10), 'created_by' => $lead->assigned_to,
+            ]);
+            \App\Models\OpportunityNote::create([
+                'organization_id' => $organization->id, 'opportunity_id' => $lead->id,
+                'body' => 'تسأل عن المواصلات ورسوم الأخوة.', 'created_by' => $lead->assigned_to,
+            ]);
+        }
+    }
+
+    private function seedM05Design(Organization $organization): void
+    {
+        (new M05DemoSeeder)->run($organization);
+    }
+
+    /**
+     * M08 — تقريران محفوظان توضيحيان (إعداد لا نتائج): واحد خاص وآخر مشترك مع الفريق.
+     */
+    private function seedM08SavedReports(Organization $organization, User $admin): void
+    {
+        foreach ([
+            ['name' => 'أداء المصادر — آخر 30 يومًا', 'tab' => 'sources', 'visibility' => 'team', 'filters' => ['branch' => null, 'campaign' => null, 'year' => null, 'period' => 'last_30', 'from' => null, 'to' => null]],
+            ['name' => 'مسار التحويل — هذا العام', 'tab' => 'funnel', 'visibility' => 'private', 'filters' => ['branch' => null, 'campaign' => null, 'year' => null, 'period' => 'this_year', 'from' => null, 'to' => null]],
+        ] as $report) {
+            \App\Models\SavedReport::firstOrCreate(
+                ['organization_id' => $organization->id, 'user_id' => $admin->id, 'name' => $report['name']],
+                $report,
+            );
+        }
+    }
+
+    /**
+     * حالات تظهر في الشاشات محلياً: دعوة معلقة، عضو معلق بقي له عمل مفتوح، ومعاملة سداد مسجّلة بمرجعها
+     * للفاتورة التوضيحية المدفوعة. كل شيء عبر الخدمات (قواعدها وتدقيقها)، وبمعرّفات «تجريبية» صريحة.
+     */
+    protected function seedM09M10Demo(Organization $organization): void
+    {
+        // حالات توضيحية للتشغيل المحلي فقط: اختبارات المشروع تبني على البذرة الأساسية كما هي.
+        if (app()->environment('testing')) {
+            return;
+        }
+
+        $admin = User::where('email', env('SF_ADMIN_EMAIL', 'admin@example.test'))->firstOrFail();
+        $nk = Branch::where('organization_id', $organization->id)->where('code', 'NK')->value('id');
+        $coordinator = Role::where('organization_id', $organization->id)->where('key', 'acceptance-coordinator')->first();
+        $supervisor = Role::where('organization_id', $organization->id)->where('key', 'branch-supervisor')->first();
+
+        if ($coordinator && ! \App\Models\TeamInvitation::where('organization_id', $organization->id)->exists()) {
+            app(\App\Services\Team\InvitationService::class)->invite($admin, [
+                'name' => 'عضو مدعو (تجريبي)',
+                'email' => 'invited.demo@example.test',
+                'role_id' => $coordinator->id,
+                'all_branches' => false,
+                'branches' => [$nk],
+            ]); // الرابط لا يُحفظ ولا يُطبع: الدعوة التوضيحية لا تُقبل محلياً إلا بإعادة الإرسال.
+        }
+
+        if ($supervisor && ! User::where('email', 'suspended.demo@example.test')->exists()) {
+            $member = app(\App\Services\TeamService::class)->createMember($admin, ['name' => 'عضو معلق (تجريبي)', 'email' => 'suspended.demo@example.test'])->user;
+            app(\App\Services\TeamService::class)->storeScope($admin, ['user_id' => $member->id, 'role_id' => $supervisor->id, 'all_branches' => false, 'branches' => [$nk => 1]]);
+
+            app(\App\Services\Team\MemberLifecycleService::class)->suspend($admin, $member, 'إجازة طويلة (تجريبي)');
+        }
+
+        $paid = Invoice::where('organization_id', $organization->id)->where('number', 'INV-DEMO-0001')->first();
+        if ($paid && ! \App\Models\PaymentTransaction::where('invoice_id', $paid->id)->exists()) {
+            \App\Models\PaymentTransaction::create([
+                'organization_id' => $organization->id,
+                'invoice_id' => $paid->id,
+                'provider' => 'manual',
+                'external_id' => 'DEMO-BANK-0001',
+                'status' => 'confirmed',
+                'amount' => $paid->amount,
+                'currency' => $paid->currency,
+                'description' => 'سداد تحويل بنكي (تجريبي)',
+                'recorded_by' => $admin->id,
+                'occurred_at' => $paid->paid_at,
+                'confirmed_at' => $paid->paid_at,
+            ]);
+        }
+    }
+
+    /**
+     * M12 (ص 80): تشغيل فحص واحد محفوظ حتى لا تبدأ الشاشة فارغة محليًا. النتيجة محسوبة فعليًا من
+     * إعدادات المؤسسة التجريبية عبر ReadinessService (لا أرقام مكتوبة يدويًا). يُتخطى في الاختبارات.
+     */
+    private function seedM12PreflightDemo(Organization $organization): void
+    {
+        if (app()->runningUnitTests() || \App\Models\ReadinessPreflightRun::where('organization_id', $organization->id)->exists()) {
+            return;
+        }
+        $admin = User::where('organization_id', $organization->id)->where('email', env('SF_ADMIN_EMAIL', 'admin@example.test'))->first();
+        if ($admin) {
+            app(\App\Services\Readiness\ReadinessService::class)->run($admin);
+        }
+    }
+
+    private function seedM12CommsDemo(Organization $organization): void
+    {
+        if (MessageTemplate::where('organization_id', $organization->id)->where('name', 'تأكيد حجز زيارة')->exists()) {
+            return;
+        }
+
+        $admin = User::where('organization_id', $organization->id)->where('email', env('SF_ADMIN_EMAIL', 'admin@example.test'))->first();
+
+        $created = [];
+        foreach ([
+            ['name' => 'تأكيد حجز زيارة', 'scenario' => 'general', 'channel' => 'whatsapp', 'subject' => null,
+                'body' => 'أهلًا {{اسم_ولي_الأمر}}، تم تأكيد زيارتكم لفرع {{الفرع}} يوم {{تاريخ_الزيارة}} الساعة {{وقت_الزيارة}}. للتعديل أو الإلغاء يمكنكم الرد على هذه الرسالة.'],
+            ['name' => 'تأكيد حجز زيارة', 'scenario' => 'general', 'channel' => 'email', 'subject' => 'تأكيد زيارة {{اسم_المؤسسة}}',
+                'body' => 'أهلًا {{اسم_ولي_الأمر}}، تم تأكيد زيارتكم لفرع {{الفرع}} يوم {{تاريخ_الزيارة}} الساعة {{وقت_الزيارة}}.'],
+            ['name' => 'تذكير قبل الموعد', 'scenario' => 'visit_reminder', 'channel' => 'whatsapp', 'subject' => null,
+                'body' => 'تذكير: موعد زيارة {{اسم_الطفل}} اليوم الساعة {{وقت_الزيارة}}.'],
+        ] as $tpl) {
+            $created[] = MessageTemplate::create($tpl + [
+                'organization_id' => $organization->id,
+                'is_active' => true,
+                'is_approved' => true,
+                'approved_by' => $admin?->id,
+                'approved_at' => now()->subDays(3),
+                'created_by' => $admin?->name,
+            ]);
+        }
+
+        // سجلات مسجَّلة يدويًا (لا موفر متصل) — حالات وأسباب فشل مختلفة لإظهار الملخص.
+        $opportunities = Opportunity::where('organization_id', $organization->id)->orderBy('id')->take(4)->get();
+        foreach ($opportunities as $i => $opportunity) {
+            $status = ['delivered', 'accepted', 'failed', 'failed'][$i];
+            DeliveryLog::create([
+                'organization_id' => $organization->id,
+                'template_id' => $created[$i % 3]->id,
+                'opportunity_id' => $opportunity->id,
+                'channel' => $created[$i % 3]->channel,
+                'recipient' => $opportunity->phone ?: ($opportunity->email ?: '—'),
+                'direction' => 'out',
+                'sent_by' => $admin?->id,
+                'transport' => 'manual',
+                'status' => $status,
+                'sent_at' => now()->subMinutes(40 * ($i + 1)),
+                'delivered_at' => $status === 'delivered' ? now()->subMinutes(35 * ($i + 1)) : null,
+                'error' => $status === 'failed' ? 'سُجّل الفشل يدويًا' : null,
+                'failure_reason' => $status === 'failed' ? ($i === 2 ? 'channel_disabled' : 'outside_window') : null,
             ]);
         }
     }

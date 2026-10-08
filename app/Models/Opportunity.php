@@ -32,6 +32,18 @@ class Opportunity extends Model
         'updated_by',
         'last_activity_at',
         'next_follow_up_at',
+        // C-1 (Phase 2) — تُكتب من OpportunityService وحده.
+        'crm_stage',
+        'outcome',
+        'close_reason',
+        'closed_at',
+        'closed_by',
+        'status_before_close',
+        'ready_at',
+        'ready_by',
+        // m01m02 — ملف العميل · نظرة عامة (لوحة التصميم ص 7).
+        'preferred_language',
+        'interests',
     ];
 
     protected function casts(): array
@@ -40,6 +52,8 @@ class Opportunity extends Model
             'birth_date' => 'date',
             'last_activity_at' => 'datetime',
             'next_follow_up_at' => 'datetime',
+            'closed_at' => 'datetime',
+            'ready_at' => 'datetime',
         ];
     }
 
@@ -94,9 +108,79 @@ class Opportunity extends Model
         return $this->hasMany(Visit::class)->orderBy('scheduled_at')->orderBy('id');
     }
 
+    /** مهام المتابعة (C-4) — الأقرب استحقاقاً أولاً. */
+    public function tasks(): HasMany
+    {
+        return $this->hasMany(OpportunityTask::class)->orderBy('due_at')->orderBy('id');
+    }
+
+    /** الملاحظات الداخلية المؤرَّخة — الأحدث أولاً. */
+    public function internalNotes(): HasMany
+    {
+        return $this->hasMany(OpportunityNote::class)->orderByDesc('created_at')->orderByDesc('id');
+    }
+
+    /** المكالمات المسجَّلة — الأحدث أولاً (m01m02). */
+    public function calls(): HasMany
+    {
+        return $this->hasMany(OpportunityCall::class)->orderByDesc('called_at')->orderByDesc('id');
+    }
+
+    public function closer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'closed_by');
+    }
+
+    public function isClosed(): bool
+    {
+        return $this->outcome === 'closed';
+    }
+
+    public function getCrmStageLabelAttribute(): string
+    {
+        return OpportunityService::crmStageLabel((string) $this->crm_stage);
+    }
+
+    public function getCrmStageColorAttribute(): string
+    {
+        return OpportunityService::crmStageColor((string) $this->crm_stage);
+    }
+
+    /** نص سبب الإغلاق للعرض — علامة الترحيل القديمة تُشرح ولا تُعرض كأنها سبب مكتوب. */
+    public function getCloseReasonLabelAttribute(): ?string
+    {
+        if ($this->close_reason === null) {
+            return null;
+        }
+
+        return $this->close_reason === OpportunityService::LEGACY_CLOSE_REASON
+            ? __('m02.outcome.legacy_reason')
+            : $this->close_reason;
+    }
+
     public function getFullNameAttribute(): string
     {
         return trim($this->first_name . ' ' . $this->last_name);
+    }
+
+    /** رقم الفرصة للعرض: L-سنة الإنشاء-المعرّف (لا يُخزَّن؛ مشتق من المعرّف). */
+    public function getReferenceAttribute(): string
+    {
+        return 'L-'.($this->created_at?->year ?? now()->year).'-'.str_pad((string) $this->id, 5, '0', STR_PAD_LEFT);
+    }
+
+    /** الاسم المعروض لصاحب الفرصة: ولي الأمر إن سُجّل، وإلا اسم الطفل. */
+    public function getContactNameAttribute(): string
+    {
+        return filled($this->guardian_name) ? (string) $this->guardian_name : $this->full_name;
+    }
+
+    /** «ولي أمر» أو «ولية أمر» حسب صلة القرابة. */
+    public function getGuardianRoleLabelAttribute(): string
+    {
+        return in_array($this->guardian_relation, config('schoolfinder.opportunity.female_relations', []), true)
+            ? __('messages.leads.guardian_female')
+            : __('messages.leads.guardian_male');
     }
 
     public function getStageLabelAttribute(): string
