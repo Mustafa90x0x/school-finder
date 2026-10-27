@@ -6335,6 +6335,138 @@
                 ]
             }
         },
+        "/api/v1/leads/{id}/templates": {
+            "get": {
+                "operationId": "leads_templates_index",
+                "summary": "قائمة",
+                "tags": [
+                    "M02 — العملاء المحتملون"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "x-required-permission": "m02.screen",
+                "responses": {
+                    "200": {
+                        "description": "نجاح.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Envelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/RateLimited"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/leads/{id}/templates/{template}/send": {
+            "post": {
+                "operationId": "leads_templates_send",
+                "summary": "إرسال رسالة",
+                "tags": [
+                    "M02 — العملاء المحتملون"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "template",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "x-required-permission": "m02.screen",
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "inquiry_id": {
+                                        "nullable": true,
+                                        "type": "integer"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "x-request-body-inferred": true,
+                "responses": {
+                    "201": {
+                        "description": "أُنشئ المورد.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Envelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/RateLimited"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
         "/api/v1/m04/applications/{id}/assessments": {
             "post": {
                 "operationId": "m04_applications_assessments_store",
@@ -20517,6 +20649,63 @@
                 "responses": {
                     "200": {
                         "description": "نجاح.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Envelope"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/RateLimited"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/ServerError"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/api/v1/visits/{id}/remind": {
+            "post": {
+                "operationId": "visits_remind",
+                "summary": "Remind",
+                "tags": [
+                    "M03 — الزيارات والمواعيد"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "x-required-permission": "m03.screen",
+                "x-request-body-inferred": false,
+                "description": "لم يُستنتج جسم الطلب: التحقّق في هذا المسار يمرّ عبر دالة مساعدة لا عبر مصفوفة `validate()` حرفية. الحقول ليست موصوفة هنا.",
+                "responses": {
+                    "201": {
+                        "description": "أُنشئ المورد.",
                         "content": {
                             "application/json": {
                                 "schema": {

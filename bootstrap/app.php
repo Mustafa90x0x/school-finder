@@ -60,6 +60,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'module' => EnsureModuleAccess::class,
             'api.module' => EnsureApiModuleAccess::class,
             'api.token' => EnsureApiToken::class,
+            'public.org' => \App\Http\Middleware\PublicOrgPublished::class,
         ]);
 
         /*

@@ -54,6 +54,10 @@ class AppServiceProvider extends ServiceProvider
         $this->registerModuleGates();
         $this->registerApiRateLimiters();
 
+        // الموقع العام (واجهة ولي الأمر): مكوّنات Blade باسم schools::<component>
+        // من resources/views/public/components — نفس نمط مكوّنات اللوحة العامة.
+        \Illuminate\Support\Facades\Blade::anonymousComponentNamespace('public.components', 'schools');
+
         // M05 S03: الطلب يحفظ إصدار الرسوم المعتمد عند الإرسال.
         \App\Models\Application::observe(\App\Observers\ApplicationFeeScheduleObserver::class);
     }

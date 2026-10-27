@@ -10,6 +10,11 @@ return [
 
     'errors' => [
 
+        /* تطبيق الهاتف — التذكير والقوالب */
+        'no_reminder_template' => 'No approved, active visit-reminder template for an enabled channel. Approve one in Communications.',
+        'template_not_sendable' => 'The template is not approved or not active.',
+        'remind_not_live' => 'Reminders are only for an upcoming, active appointment.',
+
         /* M02 — Phase 2 */
         'invalid_stage_transition' => 'The opportunity cannot move to this stage from its current stage.',
         'opportunity_closed' => 'The opportunity is closed; reopen it first.',

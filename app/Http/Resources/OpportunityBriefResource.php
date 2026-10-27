@@ -21,6 +21,15 @@ class OpportunityBriefResource extends Resource
             'stage_color' => $this->stage_color,
             'branch_id' => $this->branch_id !== null ? (int) $this->branch_id : null,
             'branch' => Refs::branch($this->whenLoaded('branch')),
+            // تطبيق الهاتف (مضاف): هوية صاحب المحادثة في القوائم بلا نداء إضافي.
+            'reference' => $this->reference,
+            'phone' => $this->phone,
+            'guardian_name' => $this->guardian_name,
+            'guardian_relation' => $this->guardian_relation,
+            'contact_name' => $this->contact_name,
+            'guardian_role_label' => $this->guardian_role_label,
+            'assigned_to' => $this->assigned_to !== null ? (int) $this->assigned_to : null,
+            'assignee' => Refs::user($this->whenLoaded('assignee')),
             'next_follow_up_at' => $this->iso($this->next_follow_up_at),
             'last_activity_at' => $this->iso($this->last_activity_at),
         ];

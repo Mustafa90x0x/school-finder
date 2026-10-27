@@ -61,7 +61,7 @@
             <x-input-label>{{ $label }}</x-input-label>
             {{-- عنصر input صريح: @if و{{ $disabled }} داخل وسم <x-text-input> كانا يمنعان تجميع المكوّن،
                  فيصل الوسم حرفياً إلى المتصفح ولا يظهر حقل. --}}
-            <input id="sf-setting-{{ $key }}" name="{{ $key }}" type="{{ $field['type'] === 'number' ? 'number' : 'text' }}"
+            <input id="sf-setting-{{ $key }}" name="{{ $key }}" type="{{ $field['type'] === 'number' ? 'number' : ($field['type'] === 'date' ? 'date' : 'text') }}"
                 @if ($field['type'] === 'number') min="0" @endif
                 class="sf-input w-full {{ $field['type'] === 'text' ? 'bidi-ltr' : '' }}"
                 value="{{ $value === null ? '' : $value }}" {{ $disabled }} autocomplete="off" />

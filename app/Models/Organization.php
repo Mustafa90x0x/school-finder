@@ -55,6 +55,11 @@ class Organization extends Model
         return $this->hasMany(Branch::class);
     }
 
+    public function publicProfile()
+    {
+        return $this->hasOne(OrganizationPublicProfile::class);
+    }
+
     public function users()
     {
         return $this->hasMany(User::class);

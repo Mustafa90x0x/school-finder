@@ -64,6 +64,26 @@ class SeatActionController extends Controller
         return $saved ? $response->with('m05_matrix_saved', true) : $response;
     }
 
+    /* ---------------- S01: نشر حالة التوفّر — حقل منشور منفصل عن رقم المقاعد (المرجع §6.2) ---------------- */
+
+    public function updateAvailability(Request $request, Capacity $capacity): Response
+    {
+        if ($deny = $this->gate($request, (int) $capacity->organization_id, (int) $capacity->branch_id)) {
+            return $deny;
+        }
+
+        $data = $request->validateWithBag('m05.availability_'.$capacity->id, [
+            // '' = سحب النشر (null)؛ المجال مقفول: متاح|محدود|مكتمل|قائمة انتظار.
+            'availability' => ['nullable', 'string', \Illuminate\Validation\Rule::in(['', ...Capacity::AVAILABILITIES])],
+        ]);
+        $value = $data['availability'] === '' ? null : $data['availability'];
+
+        return $this->attempt(
+            fn () => $this->seats->updateAvailability($request->user(), $capacity, $value),
+            $value === null ? __('m05.availability.unpublished_flash') : __('m05.availability.saved_flash'),
+        );
+    }
+
     /* ---------------- S02: الحجوزات ---------------- */
 
     public function storeHold(Request $request): Response

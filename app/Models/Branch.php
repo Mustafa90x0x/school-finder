@@ -28,4 +28,9 @@ class Branch extends Model
     {
         return $this->belongsTo(Organization::class);
     }
+
+    public function publicProfile()
+    {
+        return $this->hasOne(BranchPublicProfile::class);
+    }
 }

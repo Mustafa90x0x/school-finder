@@ -44,10 +44,50 @@ class InquiryResource extends Resource
             'waiting' => $this->when($this->resource->isThread(), fn () => \App\Services\InquiryService::waiting($this->resource)['waiting']),
             'delivery_failed' => $this->when($this->resource->isThread(), fn () => \App\Services\InquiryService::waiting($this->resource)['delivery_failed']),
             'actions' => $this->when($this->resource->isThread(), fn () => \App\Services\InquiryService::actionStates($this->resource, $request->user())),
+            /*
+             * تطبيق الهاتف (مضاف): المسؤول عن المحادثة، وآخر رسالة فيها (المعاينة في القائمة)،
+             * ووقت آخر رسالة واردة — نافذة الرد الحر (واتساب) تُحسب منه.
+             */
+            'assignee' => Refs::user($this->whenLoaded('assignee')),
+            'last_message' => $this->when(
+                $this->resource->isThread() && $this->resource->relationLoaded('messages'),
+                fn () => $this->lastMessage(),
+            ),
+            'last_inbound_at' => $this->when(
+                $this->resource->isThread() && $this->resource->relationLoaded('messages'),
+                fn () => $this->iso(
+                    \App\Services\InquiryService::threadMessages($this->resource)
+                        ->filter(fn ($m) => $m->direction === 'in')
+                        ->map(fn ($m) => $m->sent_at ?? $m->created_at)
+                        ->filter()
+                        ->max()
+                ),
+            ),
+            'reply_window_hours' => $this->when($this->resource->isThread(), fn () => (int) config('schoolfinder.comms.reply_window_hours', 24)),
             'sent_by' => $this->sent_by !== null ? (int) $this->sent_by : null,
             'sender' => Refs::user($this->whenLoaded('sender')),
             'sent_at' => $this->iso($this->sent_at),
             'created_at' => $this->iso($this->created_at),
+        ];
+    }
+
+    /** آخر رسالة في المحادثة (الجذر أو أحد أبنائه) بشكل مختصر. */
+    private function lastMessage(): ?array
+    {
+        $last = \App\Services\InquiryService::threadMessages($this->resource)->last();
+
+        if ($last === null) {
+            return null;
+        }
+
+        return [
+            'id' => (int) $last->id,
+            'direction' => $last->direction,
+            'channel' => $last->channel,
+            'status' => $last->status,
+            'content' => $last->content,
+            'sent_by' => $last->sent_by !== null ? (int) $last->sent_by : null,
+            'at' => $this->iso($last->sent_at ?? $last->created_at),
         ];
     }
 }

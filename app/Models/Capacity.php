@@ -19,6 +19,7 @@ class Capacity extends Model
         'continuing',
         'exception_note',
         'status',
+        'availability',
     ];
 
     protected function casts(): array
@@ -27,6 +28,14 @@ class Capacity extends Model
             'approved' => 'integer',
             'continuing' => 'integer',
         ];
+    }
+
+    /** قيم حالة التوفّر المنشورة (مجال مقفول §6.2). */
+    public const AVAILABILITIES = ['available', 'limited', 'full', 'waitlist'];
+
+    public function getAvailabilityLabelAttribute(): string
+    {
+        return $this->availability ? __('messages.finder.availability.' . $this->availability) : '';
     }
 
     public function moduleCode(): string

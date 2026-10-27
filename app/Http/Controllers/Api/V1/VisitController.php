@@ -26,7 +26,7 @@ use Illuminate\Validation\Rule;
  */
 class VisitController extends ApiController
 {
-    private const TABS = ['today', 'upcoming', 'past', 'cancelled'];
+    private const TABS = ['today', 'tomorrow', 'day_after', 'upcoming', 'past', 'cancelled'];
 
     public function __construct(
         private readonly VisitService $visits,
@@ -219,6 +219,9 @@ class VisitController extends ApiController
                 ->where('scheduled_at', '>', now()->endOfDay())->count(),
             'past' => (clone $base)->where('status', 'completed')->count(),
             'cancelled' => (clone $base)->where('status', 'cancelled')->count(),
+            // تطبيق الهاتف (مضاف): عروض يومية «غدًا» و«بعد غد» — مواعيد قائمة لذلك اليوم وحده.
+            'tomorrow' => self::onDay(clone $base, 1)->count(),
+            'day_after' => self::onDay(clone $base, 2)->count(),
         ];
     }
 
@@ -235,8 +238,19 @@ class VisitController extends ApiController
                 ->where('scheduled_at', '>', now()->endOfDay()),
             'past' => $query->where('status', 'completed'),
             'cancelled' => $query->where('status', 'cancelled'),
+            'tomorrow' => self::onDay($query, 1),
+            'day_after' => self::onDay($query, 2),
             default => $query,
         };
+    }
+
+    /** مواعيد غير ملغاة في اليوم الذي يلي اليوم بـ $offset يوم. */
+    private static function onDay(Builder $query, int $offset): Builder
+    {
+        $day = now()->addDays($offset);
+
+        return $query->where('status', '!=', 'cancelled')
+            ->whereBetween('scheduled_at', [$day->copy()->startOfDay(), $day->copy()->endOfDay()]);
     }
 
     /**

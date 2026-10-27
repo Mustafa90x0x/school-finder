@@ -63,6 +63,11 @@ class VisitResource extends Resource
             'responsible_id' => $this->responsible_id !== null ? (int) $this->responsible_id : null,
             'responsible' => Refs::user($this->whenLoaded('responsible')),
 
+            // تطبيق الهاتف (مضاف): أزرار الصف (تأكيد · تسجيل الحضور · …) وأسباب منعها من القواعد
+            // نفسها في VisitService — لا يقرّر العميل متى يُسمح بالحضور.
+            'actions' => $this->scheduled_at !== null ? VisitService::actionStates($this->resource) : null,
+            'can_remind' => $this->resource->isLive() && $this->scheduled_at !== null && $this->scheduled_at->isFuture(),
+
             'opportunity' => $this->whenLoaded('opportunity')
                 ? new OpportunityBriefResource($this->opportunity)
                 : null,

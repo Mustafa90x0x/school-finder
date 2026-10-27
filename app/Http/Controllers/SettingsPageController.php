@@ -187,6 +187,17 @@ class SettingsPageController extends Controller
                 ? $text
                 : $t('assessment_on', ['stages' => collect($v('assessment_stages'))->map(fn ($s) => __('messages.campaigns.stages.'.$s))->implode('، ')]),
             'admissions.interview' => $v('interview_decision_required') ? $t('interview_on') : $t('interview_off'),
+            'admissions.publication' => (function () use ($t, $text, $v) {
+                $parts = [];
+                if ($v('waitlist_enabled') !== null && $v('waitlist_enabled') !== '') {
+                    $parts[] = $v('waitlist_enabled') === 1 || $v('waitlist_enabled') === true || $v('waitlist_enabled') === '1' ? $t('waitlist_on') : $t('waitlist_off');
+                }
+                if ($v('registration_open_at') !== null && $v('registration_open_at') !== '') {
+                    $parts[] = str_replace(':date', (string) $v('registration_open_at'), $t('registration_open_at', ['date' => '__']));
+                }
+
+                return $parts !== [] ? implode(' · ', $parts) : $text;
+            })(),
             'admissions.authority' => $this->authoritySummary($org, $text),
             'admissions.proxy' => $v('guardianship_proxy_allowed') ? $t('proxy_on') : $t('proxy_off'),
 

@@ -206,6 +206,7 @@ class LeadController extends ApiController
             'assignee',
             'creator',
             'inquiries.sender',
+            'inquiries.assignee',
             'applications.branch',
             'applications.academicYear',
             'visits.responsible',
@@ -457,7 +458,7 @@ class LeadController extends ApiController
 
         $query = Inquiry::query()
             ->whereIn('opportunity_id', (clone $base)->select('id'))
-            ->with(['sender', 'opportunity.branch', 'assignee', 'messages'])
+            ->with(['sender', 'opportunity.branch', 'opportunity.assignee', 'assignee', 'messages'])
             // Phase 2 (C-3): inquiry_view يحصر القائمة في المحادثات (الجذر الوارد) بحالة معالجتها أو انتظارها.
             ->when($inquiryView !== null, fn (Builder $q) => LeadListService::applyInquiryView($q->whereNull('inquiries.parent_id')->where('inquiries.direction', 'in'), $inquiryView))
             ->when($search !== '', fn (Builder $q) => $q->where('content', 'like', '%'.$search.'%'))
@@ -693,6 +694,9 @@ class LeadController extends ApiController
                 'at' => $log->created_at?->toIso8601String(),
                 'old_values' => $log->old_values,
                 'new_values' => $log->new_values,
+                // تطبيق الهاتف (مضاف): تسمية مقروءة للحدث والتغيير بالتسميات المعرّبة نفسها في سجل التدقيق.
+                'label' => \App\Services\Team\AuditTrailService::actionLabel((string) $log->action),
+                'change' => $this->activityChange($log),
             ];
         }
 
@@ -713,6 +717,29 @@ class LeadController extends ApiController
         usort($events, fn (array $a, array $b) => strcmp((string) $b['at'], (string) $a['at']));
 
         return $events;
+    }
+
+    /** «قديم ← جديد» للمرحلة بالتسميات، وإلا ملخص سجل التدقيق العام. */
+    private function activityChange(AuditLog $log): ?string
+    {
+        $old = (array) ($log->old_values ?? []);
+        $new = (array) ($log->new_values ?? []);
+
+        if (array_key_exists('crm_stage', $new)) {
+            $from = isset($old['crm_stage']) ? OpportunityService::crmStageLabel((string) $old['crm_stage']) : '—';
+
+            return $from.' ← '.OpportunityService::crmStageLabel((string) $new['crm_stage']);
+        }
+
+        if (array_key_exists('status', $new) && $log->entity_type === (new Opportunity)->getMorphClass()) {
+            $from = isset($old['status']) ? OpportunityService::stageLabel((string) $old['status']) : '—';
+
+            return $from.' ← '.OpportunityService::stageLabel((string) $new['status']);
+        }
+
+        $summary = \App\Services\Team\AuditTrailService::changeSummary($log);
+
+        return $summary === '—' ? null : $summary;
     }
 
     /**

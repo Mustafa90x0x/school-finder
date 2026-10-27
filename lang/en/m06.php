@@ -275,7 +275,12 @@ return [
         'moved' => 'Display order changed in the draft.',
         'policy_saved' => 'Published admission policy saved to the draft.',
         'empty_title' => 'No stages or programs added yet',
-        'empty_body' => 'Stages and grades are used by capacity, fees and applications, so they must not be left empty.',
+        'empty_body' => 'Stages and grades are used by capacity, fees and applications, so they must not be left empty.',        'f_online' => 'Online application',
+        'f_online_hint' => 'Published to the public profile: disabled makes the profile CTA "Contact the school" in every state — it overrides open and available.',
+        'online_states.unpublished' => 'Not published yet',
+        'online_states.enabled' => 'Enabled',
+        'online_states.disabled' => 'Disabled',
+
     ],
 
     'services' => [
@@ -543,5 +548,4 @@ return [
         'reviews' => ['date' => 'Date', 'branch' => 'Branch', 'rating' => 'Rating', 'comment' => 'Review text', 'reply' => 'Organization reply', 'flagged' => 'Review requested'],
         'followers' => ['metric' => 'Metric', 'key' => 'Item', 'value' => 'Value'],
         'versions' => ['rev' => 'Version', 'action' => 'Action', 'changes' => 'Changes', 'note' => 'Note', 'by' => 'By', 'at' => 'Time'],
-    ],
-];
+    ],];

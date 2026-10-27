@@ -236,6 +236,39 @@ class SeatService
         return $capacity->fresh();
     }
 
+    /**
+     * نشر حالة التوفّر — منطق اللوحة (M05):
+     * حقلٌ منشورٌ منفصل عن رقم المقاعد، ولا عتبةٌ آلية تُشتق منه؛ null = سحب النشر.
+     */
+    public function updateAvailability(User $user, Capacity $capacity, ?string $availability): Capacity
+    {
+        if ($availability !== null && ! in_array($availability, Capacity::AVAILABILITIES, true)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'availability' => __('m05.availability.invalid'),
+            ]);
+        }
+
+        $old = $capacity->availability;
+        if ($old === $availability) {
+            return $capacity;
+        }
+
+        $capacity->update(['availability' => $availability]);
+
+        $this->audit->log(
+            $availability === null ? 'capacity.availability_unpublished' : 'capacity.availability_changed',
+            'M05',
+            $capacity->getMorphClass(),
+            $capacity->id,
+            ['availability' => $old],
+            ['availability' => $availability],
+            $user->id,
+            $user->organization_id,
+        );
+
+        return $capacity->fresh();
+    }
+
     /* ------------------------------------------------------------------ */
     /* التسجيل الفعلي (M05 S20) */
     /* ------------------------------------------------------------------ */

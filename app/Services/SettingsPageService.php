@@ -64,6 +64,10 @@ class SettingsPageService
 
             'application_periods' => ['group' => 'p_admissions', 'type' => 'periods'],
             'assessment_stages' => ['group' => 'p_admissions', 'type' => 'json', 'options' => $stages],
+            // M11 S04 — «سياسة القبول»: مفتاحان لمحرك زر التقديم العام (§6.2).
+            // null = لم يُنشر بعد؛ true = مفعّلة؛ false = معطّلة.
+            'waitlist_enabled' => ['group' => 'p_admissions', 'type' => 'toggle'],
+            'registration_open_at' => ['group' => 'p_admissions', 'type' => 'date'],
 
             'appointment_gap_min' => ['group' => 'p_visits', 'type' => 'number', 'min' => 0, 'max' => 240],
             'concurrent_capacity' => ['group' => 'p_visits', 'type' => 'number', 'min' => 1, 'max' => 50],
@@ -126,6 +130,8 @@ class SettingsPageService
                 'decision_statuses' => ['fields' => [], 'locked' => 'needs_decision'],
                 'reapply' => ['fields' => [], 'locked' => 'needs_decision'],
                 'consent' => ['fields' => [], 'locked' => 'needs_decision'],
+                // قواعد زرّ التقديم العام — المحرك العام يقرؤها لحظة العرض (المرجع §6.2).
+                'publication' => ['fields' => ['waitlist_enabled', 'registration_open_at'], 'enforced' => false, 'bracket' => true],
             ],
             'visits' => [
                 'types' => ['fields' => [], 'locked' => 'types_fixed'],
@@ -540,6 +546,19 @@ class SettingsPageService
         $label = $this->label($key);
 
         switch ($def['type']) {
+            case 'date':
+                // {Y-m-d أو فارغ = سحب النشر} — تاريخ فتح التسجيل المخطَّط للمحرك العام.
+                $value = trim((string) $raw);
+                if ($value === '') {
+                    return null;
+                }
+                $d = \Illuminate\Support\Carbon::createFromFormat('Y-m-d', $value);
+                if ($d === false || $d->format('Y-m-d') !== $value) {
+                    $this->fail($key, __('validation.date', ['attribute' => $label]));
+                }
+
+                return $value;
+
             case 'toggle':
                 if (! in_array($raw, [0, 1, '0', '1', true, false, 'true', 'false', 'on'], true)) {
                     $this->fail($key, __('validation.boolean', ['attribute' => $label]));
@@ -550,8 +569,7 @@ class SettingsPageService
             case 'number':
                 if ($raw === '' || $raw === null) {
                     return null;
-                }
-                if (! is_numeric($raw) || (int) $raw != $raw) {
+                }                if (! is_numeric($raw) || (int) $raw != $raw) {
                     $this->fail($key, __('validation.integer', ['attribute' => $label]));
                 }
                 $n = (int) $raw;

@@ -38,93 +38,93 @@
 @endphp
 <section class="landing-hero relative overflow-hidden bg-ink">
     <span aria-hidden="true" data-scroll-reveal class="landing-hero-angle"></span>
-    <svg aria-hidden viewBox="0 0 150 100" width="150" height="100" fill="none" stroke="var(--sky)" stroke-width="1" class="pointer-events-none absolute right-8 top-10 opacity-30">
+    <svg aria-hidden viewBox="0 0 150 100" width="150" height="100" fill="none" stroke="var(--sky)" stroke-width="1" class="pointer-events-none absolute right-4 top-6 opacity-20 sm:right-8 sm:top-10 sm:opacity-30">
         <path d="M40 18 L62 29 L40 40 L18 29 Z M18 29 L40 40 L40 66 L18 55 Z M62 29 L40 40 L40 66 L62 55 Z" />
         <path d="M105 54 L121 62 L105 70 L89 62 Z M89 62 L105 70 L105 90 L89 82 Z M121 62 L105 70 L105 90 L121 82 Z" />
     </svg>
-    <div dir="ltr" class="relative z-10 mx-auto grid max-w-6xl items-center gap-8 px-5 py-8 sm:px-6 sm:py-10 lg:grid-cols-[1.02fr_1fr] lg:gap-14 lg:py-12">
-        <div dir="rtl" class="min-w-0 text-right">
+    <div dir="ltr" class="relative z-10 mx-auto grid max-w-6xl items-center gap-6 px-4 py-8 sm:px-6 sm:py-10 lg:grid-cols-[1.02fr_1fr] lg:gap-14 lg:py-12">
+        <div dir="rtl" class="min-w-0 text-center sm:text-right">
             <p class="hidden text-[11px] font-semibold uppercase tracking-[0.22em] md:block text-sky">Better schools / brighter futures</p>
-            <p class="mt-4 text-2xl font-extrabold tracking-tight text-primary-foreground/90" dir="ltr">Edu<span class="text-mint">Hub</span></p>
-            <h1 class="mt-5 text-[34px] font-extrabold leading-[1.2] text-primary-foreground sm:text-5xl sm:leading-[1.3] lg:text-6xl lg:leading-[1.25]">من أول استفسار <span class="text-mint">حتى قرار القبول.</span></h1>
-            <p class="mt-4 max-w-md text-sm leading-relaxed text-primary-foreground/70 md:text-base">منصة واحدة تساعد مؤسستك على إدارة الظهور، العملاء المحتملين، التقديم والقبول، المقاعد، الحملات، والتحليلات — بتجربة مترابطة من أول تواصل حتى المتابعة.</p>
-            <div class="mt-6 grid grid-cols-1 gap-3 sm:flex">
+            <p class="mt-0 text-xl font-extrabold tracking-tight text-primary-foreground/90 sm:mt-4 sm:text-2xl" dir="ltr">Edu<span class="text-mint">Hub</span></p>
+            <h1 class="mt-3 text-[28px] font-extrabold leading-[1.25] text-primary-foreground sm:mt-5 sm:text-4xl sm:leading-[1.3] md:text-5xl lg:text-6xl lg:leading-[1.25]">من أول استفسار <span class="text-mint">حتى قرار القبول.</span></h1>
+            <p class="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-primary-foreground/70 sm:mx-0 sm:mt-4 sm:max-w-md md:text-base">منصة واحدة تساعد مؤسستك على إدارة الظهور، العملاء المحتملين، التقديم والقبول، المقاعد، الحملات، والتحليلات — بتجربة مترابطة من أول تواصل حتى المتابعة.</p>
+            <div class="mt-5 grid grid-cols-1 gap-3 sm:mt-6 sm:flex sm:justify-start">
                 <a href="#contact" onclick="sessionStorage.setItem('sf-lead-origin', 'hero')"
-                    class="{{ $btnBase }} h-12 w-full rounded-xl bg-mint px-8 font-bold text-mint-foreground shadow-[0_16px_40px_-16px_color-mix(in_oklab,var(--mint)_50%,transparent)] hover:bg-mint/90 sm:w-auto">اطلب عرضًا توضيحيًا<i data-lucide="arrow-left"></i></a>
+                    class="{{ $btnBase }} h-11 w-full rounded-xl bg-mint px-6 font-bold text-mint-foreground shadow-[0_16px_40px_-16px_color-mix(in_oklab,var(--mint)_50%,transparent)] hover:bg-mint/90 sm:h-12 sm:w-auto sm:px-8">اطلب عرضًا توضيحيًا<i data-lucide="arrow-left"></i></a>
                 <a href="#features"
-                    class="{{ $btnBase }} h-12 w-full rounded-xl border border-primary-foreground/15 bg-primary-foreground/5 px-8 shadow-sm font-bold text-primary-foreground backdrop-blur-sm hover:bg-primary-foreground/10 hover:text-mint sm:w-auto">شاهد كيف يعمل</a>
+                    class="{{ $btnBase }} h-11 w-full rounded-xl border border-primary-foreground/15 bg-primary-foreground/5 px-6 font-bold text-primary-foreground shadow-sm backdrop-blur-sm hover:bg-primary-foreground/10 hover:text-mint sm:h-12 sm:w-auto sm:px-8">شاهد كيف يعمل</a>
             </div>
-            <p class="mt-3 text-xs text-primary-foreground/60">نبدأ بفهم احتياج المؤسسة ومسار العمل الحالي أولًا.</p>
-            <div class="mt-8 grid max-w-md grid-cols-3 gap-4">
+            <p class="mt-2 text-xs text-primary-foreground/60 sm:mt-3">نبدأ بفهم احتياج المؤسسة ومسار العمل الحالي أولًا.</p>
+            <div class="mx-auto mt-6 grid max-w-sm grid-cols-3 gap-2 sm:mx-0 sm:mt-8 sm:max-w-md sm:gap-4">
                 @foreach ($values as [$icon, $text])
                     <div class="text-center">
-                        <span class="mx-auto grid size-12 place-items-center rounded-full bg-mint/15 text-mint ring-1 ring-mint/25"><i data-lucide="{{ $icon }}" class="size-5"></i></span>
-                        <p class="mt-2.5 text-xs font-medium leading-snug text-primary-foreground/90">{{ $text }}</p>
+                        <span class="mx-auto grid size-10 place-items-center rounded-full bg-mint/15 text-mint ring-1 ring-mint/25 sm:size-12"><i data-lucide="{{ $icon }}" class="size-4 sm:size-5"></i></span>
+                        <p class="mt-2 text-[11px] font-medium leading-snug text-primary-foreground/90 sm:mt-2.5 sm:text-xs">{{ $text }}</p>
                     </div>
                 @endforeach
             </div>
             <p dir="ltr" class="mt-8 hidden text-left text-[10px] uppercase leading-relaxed tracking-[0.18em] text-primary-foreground/55 md:block">For a brighter<br>generation in Egypt</p>
         </div>
-        <div dir="ltr" class="relative mx-auto w-full min-w-0 max-w-2xl pb-0 lg:pb-16">
+        <div dir="ltr" class="relative mx-auto w-full min-w-0 max-w-xl overflow-hidden pb-0 lg:max-w-2xl lg:overflow-visible lg:pb-16">
             {{-- Dashboard mock (HeroDashboard) --}}
-            <div class="hero-dashboard [perspective:1600px]">
-                <div class="rounded-2xl bg-background p-1.5 shadow-[var(--shadow-device)] ring-1 ring-primary-foreground/10 [transform:rotateY(9deg)_rotateX(2deg)]">
-                    <div class="overflow-hidden rounded-xl bg-background text-[10px]">
-                        <div class="flex items-center gap-2 border-b px-3 py-2">
+            <div class="hero-dashboard [perspective:1200px] sm:[perspective:1400px] lg:[perspective:1600px]">
+                <div class="origin-center rounded-2xl bg-background p-1 shadow-[var(--shadow-device)] ring-1 ring-primary-foreground/10 [transform:rotateY(3deg)_rotateX(1deg)] sm:p-1.5 sm:[transform:rotateY(5deg)_rotateX(1.5deg)] lg:[transform:rotateY(9deg)_rotateX(2deg)]">
+                    <div class="overflow-hidden rounded-xl bg-background text-[9px] sm:text-[10px]">
+                        <div class="flex items-center gap-1.5 border-b px-2 py-1.5 sm:gap-2 sm:px-3 sm:py-2">
                             <b class="whitespace-nowrap text-navy">Edu<span class="text-success">Hub</span></b>
                             <span class="mx-auto hidden w-1/2 items-center gap-1 rounded-md bg-muted px-2 py-1 text-muted-foreground sm:flex"><i data-lucide="search" class="size-3 shrink-0"></i>Search students, applications...</span>
                             <i data-lucide="bell" class="size-3 shrink-0 text-muted-foreground"></i>
-                            <span class="grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-[8px] font-bold text-primary">SM</span>
-                            <span class="flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5">School Manager<i data-lucide="chevron-down" class="size-3"></i></span>
+                            <span class="grid size-4 shrink-0 place-items-center rounded-full bg-primary/10 text-[7px] font-bold text-primary sm:size-5 sm:text-[8px]">SM</span>
+                            <span class="flex shrink-0 items-center gap-0.5 rounded-md border px-1 py-0.5 text-[8px] sm:gap-1 sm:px-1.5 sm:text-[9px]">School Manager<i data-lucide="chevron-down" class="size-2.5 sm:size-3"></i></span>
                         </div>
                         <div class="flex">
-                            <aside class="hidden w-28 shrink-0 sm:block space-y-1 bg-ink p-2 text-[9px] text-primary-foreground/70">
+                            <aside class="hidden w-24 shrink-0 space-y-1 bg-ink p-1.5 text-[8px] text-primary-foreground/70 sm:block sm:w-28 sm:p-2 sm:text-[9px]">
                                 @foreach ($nav as [$icon, $title, $active])
-                                    <div class="flex items-center gap-1.5 rounded-md px-2 py-1.5 {{ $active ? 'bg-sky font-semibold text-primary-foreground' : '' }}"><i data-lucide="{{ $icon }}" class="size-3 shrink-0"></i>{{ $title }}</div>
+                                    <div class="flex items-center gap-1 rounded-md px-1.5 py-1 sm:gap-1.5 sm:px-2 sm:py-1.5 {{ $active ? 'bg-sky font-semibold text-primary-foreground' : '' }}"><i data-lucide="{{ $icon }}" class="size-2.5 shrink-0 sm:size-3"></i>{{ $title }}</div>
                                 @endforeach
                             </aside>
-                            <div class="min-w-0 flex-1 p-3">
-                                <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                                    <b class="min-w-0 text-[11px] text-navy">Admissions Overview</b>
-                                    <span class="flex items-center gap-1 rounded-md border px-1.5 py-0.5">This Academic Year<i data-lucide="chevron-down" class="size-3"></i></span>
+                            <div class="min-w-0 flex-1 p-2 sm:p-3">
+                                <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 sm:gap-2">
+                                    <b class="min-w-0 text-[10px] text-navy sm:text-[11px]">Admissions Overview</b>
+                                    <span class="flex shrink-0 items-center gap-0.5 rounded-md border px-1 py-0.5 text-[8px] sm:gap-1 sm:px-1.5 sm:text-[9px]">This Academic Year<i data-lucide="chevron-down" class="size-2.5 sm:size-3"></i></span>
                                 </div>
-                                <div class="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                                <div class="mt-1.5 grid grid-cols-2 gap-1 sm:mt-2 sm:gap-1.5 sm:grid-cols-4">
                                     @foreach ($kpi as [$value, $label, $delta, $tone])
-                                        <div class="rounded-lg p-2 {{ $tone }}">
-                                            <div class="text-sm font-extrabold">{{ $value }}</div>
-                                            <div class="text-[8px] leading-tight opacity-80">{{ $label }}</div>
-                                            <div class="mt-1 text-[8px] font-semibold">↑ {{ $delta }}</div>
+                                        <div class="rounded-lg p-1.5 sm:p-2 {{ $tone }}">
+                                            <div class="text-xs font-extrabold sm:text-sm">{{ $value }}</div>
+                                            <div class="text-[7px] leading-tight opacity-80 sm:text-[8px]">{{ $label }}</div>
+                                            <div class="mt-0.5 text-[7px] font-semibold sm:mt-1 sm:text-[8px]">↑ {{ $delta }}</div>
                                         </div>
                                     @endforeach
                                 </div>
-                                <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[1.5fr_1fr]">
-                                    <div class="rounded-lg border p-2">
-                                        <div class="flex items-center justify-between gap-2">
+                                <div class="mt-1.5 grid grid-cols-1 gap-1.5 sm:mt-2 sm:gap-2 sm:grid-cols-[1.5fr_1fr]">
+                                    <div class="rounded-lg border p-1.5 sm:p-2">
+                                        <div class="flex items-center justify-between gap-1.5 sm:gap-2">
                                             <b class="truncate text-navy">Recent Applications</b>
                                             <a href="#" class="shrink-0 whitespace-nowrap text-sky">View All</a>
                                         </div>
-                                        <div class="mt-1.5 space-y-1.5">
+                                        <div class="mt-1 space-y-1 sm:mt-1.5 sm:space-y-1.5">
                                             @foreach ($rows as [$name, $grade, $status, $tone, $date])
-                                                <div class="flex items-center gap-1">
-                                                    <span class="grid size-4 shrink-0 place-items-center rounded-full bg-muted text-[7px] font-bold text-muted-foreground">{{ mb_substr($name, 0, 1) }}</span>
-                                                    <span class="min-w-0 flex-1 truncate font-medium">{{ $name }}</span>
+                                                <div class="flex items-center gap-0.5 sm:gap-1">
+                                                    <span class="grid size-3.5 shrink-0 place-items-center rounded-full bg-muted text-[6px] font-bold text-muted-foreground sm:size-4 sm:text-[7px]">{{ mb_substr($name, 0, 1) }}</span>
+                                                    <span class="min-w-0 flex-1 truncate text-[9px] font-medium sm:text-[10px]">{{ $name }}</span>
                                                     <span class="hidden shrink-0 text-muted-foreground lg:inline">{{ $grade }}</span>
-                                                    <span class="ms-auto shrink-0"><span class="rounded-md px-2 py-0.5 text-[11px] font-medium {{ $pillTones[$tone] }}">{{ $status }}</span></span>
+                                                    <span class="ms-auto shrink-0"><span class="rounded-md px-1.5 py-0.5 text-[9px] font-medium sm:px-2 sm:text-[11px] {{ $pillTones[$tone] }}">{{ $status }}</span></span>
                                                     <span class="hidden shrink-0 text-muted-foreground 2xl:inline">{{ $date }}</span>
                                                 </div>
                                             @endforeach
                                         </div>
                                     </div>
-                                    <div class="rounded-lg border p-2">
-                                        <div class="flex items-center justify-between gap-2">
+                                    <div class="rounded-lg border p-1.5 sm:p-2">
+                                        <div class="flex items-center justify-between gap-1.5 sm:gap-2">
                                             <b class="truncate text-navy">Applications Trend</b>
-                                            <span class="flex shrink-0 items-center gap-0.5 rounded border px-1 py-0.5 text-[8px]">Monthly<i data-lucide="chevron-down" class="size-2.5"></i></span>
+                                            <span class="flex shrink-0 items-center gap-0.5 rounded border px-1 py-0.5 text-[7px] sm:text-[8px]">Monthly<i data-lucide="chevron-down" class="size-2 sm:size-2.5"></i></span>
                                         </div>
-                                        <div class="mt-3 flex h-20 items-end gap-1.5">
+                                        <div class="mt-2 flex h-16 items-end gap-1 sm:mt-3 sm:h-20 sm:gap-1.5">
                                             @foreach ($bars as $i => [$month, $height])
-                                                <div class="flex h-full flex-1 flex-col justify-end gap-1">
+                                                <div class="flex h-full flex-1 flex-col justify-end gap-0.5 sm:gap-1">
                                                     <div class="w-full rounded-t {{ $loop->last ? 'bg-mint' : 'bg-sky/70' }}" style="height: {{ $height }}%"></div>
-                                                    <span class="text-center text-[7px] text-muted-foreground">{{ $month }}</span>
+                                                    <span class="text-center text-[6px] text-muted-foreground sm:text-[7px]">{{ $month }}</span>
                                                 </div>
                                             @endforeach
                                         </div>
@@ -143,7 +143,7 @@
         </div>
     </div>
     {{-- HeroSkyline --}}
-    <svg aria-hidden width="100%" height="150" viewBox="0 0 1200 150" preserveAspectRatio="none" fill="none" stroke="var(--sky)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="pointer-events-none absolute inset-x-0 bottom-0 z-0 opacity-40 [mask-image:linear-gradient(to_right,transparent,black_45%,black_85%,transparent)]">
+    <svg aria-hidden width="100%" height="110" viewBox="0 0 1200 150" preserveAspectRatio="none" fill="none" stroke="var(--sky)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="pointer-events-none absolute inset-x-0 bottom-0 z-0 opacity-30 sm:h-[150px] sm:opacity-40 [mask-image:linear-gradient(to_right,transparent,black_45%,black_85%,transparent)]">
         <path vector-effect="non-scaling-stroke" d="M340 150 L420 60 L500 150 M420 60 L452 150" />
         <path vector-effect="non-scaling-stroke" d="M468 150 L528 86 L588 150 M528 86 L550 150" />
         <path vector-effect="non-scaling-stroke" d="M622 150 C628 128 632 112 624 96" />

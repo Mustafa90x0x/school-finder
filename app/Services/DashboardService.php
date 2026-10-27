@@ -84,18 +84,50 @@ class DashboardService
             ->whereIn('status', ['submitted', 'docs_review', 'evaluation', 'interview']);
         $withNewDocs = (clone $review)->whereHas('documents', fn (Builder $q) => $q->where('status', 'submitted'))->count();
 
+        /*
+         * تطبيق الهاتف (مضاف؛ count/hint كما هما): أرقام منظّمة بدل نصّ التلميح وحده —
+         * محادثات الاستفسار المفتوحة وانتظارها (من InquiryService نفسه)، أقدم خمول بلا إسناد،
+         * وتوزيع المهام المتأخرة على المسؤولين.
+         */
+        $scopeIds = $branchIds ?? \App\Models\Branch::where('organization_id', $orgId)->pluck('id')->all();
+        $threads = \App\Services\LeadListService::inquiryThreads($orgId, $scopeIds);
+        $inquiryCounters = \App\Services\LeadListService::inquiryCounters(clone $threads);
+        $oldestOpenThread = (clone $threads)->where('inquiries.processing_status', '!=', 'closed')
+            ->min(\Illuminate\Support\Facades\DB::raw('coalesce(inquiries.sent_at, inquiries.created_at)'));
+        $oldestIdle = (clone $unassigned)->min(\Illuminate\Support\Facades\DB::raw('coalesce(last_activity_at, created_at)'));
+        $byMember = (clone $overdue)->whereNotNull('opportunity_tasks.assigned_to')
+            ->selectRaw('opportunity_tasks.assigned_to as user_id, count(*) as total')
+            ->groupBy('opportunity_tasks.assigned_to')
+            ->orderByDesc('total')
+            ->limit(5)
+            ->get();
+        $memberNames = User::whereIn('id', $byMember->pluck('user_id'))->pluck('name', 'id');
+
         return [
             'unassigned' => [
                 'count' => $unassigned->count(),
                 'hint' => $oldestUnassigned ? __('messages.dashboard.work.unassigned_hint', ['when' => Carbon::parse($oldestUnassigned)->diffForHumans()]) : null,
+                'oldest_created_at' => $oldestUnassigned ? Carbon::parse($oldestUnassigned)->toIso8601String() : null,
+                'oldest_idle_at' => $oldestIdle ? Carbon::parse($oldestIdle)->toIso8601String() : null,
+                'oldest_idle_days' => $oldestIdle ? (int) Carbon::parse($oldestIdle)->startOfDay()->diffInDays(today()) : null,
             ],
             'inquiries' => [
                 'count' => $awaiting->count(),
                 'hint' => $oldestAwaiting ? __('messages.dashboard.work.inquiries_hint', ['when' => Carbon::parse($oldestAwaiting)->diffForHumans()]) : null,
+                'open' => (int) ($inquiryCounters['open'] ?? 0),
+                'waiting_us' => (int) ($inquiryCounters['waiting_us'] ?? 0),
+                'needs_first_reply' => (int) ($inquiryCounters['needs_first_reply'] ?? 0),
+                'unassigned' => (int) ($inquiryCounters['unassigned'] ?? 0),
+                'oldest_open_at' => $oldestOpenThread ? Carbon::parse($oldestOpenThread)->toIso8601String() : null,
             ],
             'overdue' => [
                 'count' => $overdue->count(),
                 'hint' => $overdueMembers ? trans_choice('messages.dashboard.work.overdue_hint', $overdueMembers, ['count' => $overdueMembers]) : null,
+                'by_member' => $byMember->map(fn ($row) => [
+                    'id' => (int) $row->user_id,
+                    'name' => (string) ($memberNames[$row->user_id] ?? '—'),
+                    'count' => (int) $row->total,
+                ])->values()->all(),
             ],
             'review' => [
                 'count' => $review->count(),

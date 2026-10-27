@@ -198,7 +198,10 @@ class OrgProfileService
     /* البرامج (S04)                                                        */
     /* ------------------------------------------------------------------ */
 
-    private const PROGRAM_FIELDS = ['name', 'stage', 'curriculum', 'languages', 'admission_status', 'grades', 'branch_ids', 'description', 'description_en', 'is_active'];
+    private const PROGRAM_FIELDS = ['name', 'stage', 'curriculum', 'languages', 'admission_status', 'online_application_enabled', 'grades', 'branch_ids', 'description', 'description_en', 'is_active'];
+
+    /** بقية الحقول المقرؤة عند الإنشاء الجديد. */
+    private const PROGRAM_CREATE_FIELDS = ['curriculum', 'languages', 'admission_status', 'online_application_enabled', 'grades', 'branch_ids', 'description_en'];
 
     public function saveProgram(User $user, ?OrganizationProgram $program, array $data): OrganizationProgram
     {
@@ -218,7 +221,7 @@ class OrgProfileService
                 'is_active' => $data['is_active'] ?? true,
                 'sort' => $data['sort'] ?? (int) OrganizationProgram::where('organization_id', $user->organization_id)->max('sort') + 1,
             ]);
-            $program->update(collect($data)->only(['curriculum', 'languages', 'admission_status', 'grades', 'branch_ids', 'description_en'])->all());
+            $program->update(collect($data)->only(self::PROGRAM_CREATE_FIELDS)->all());
 
             return $program->fresh();
         }

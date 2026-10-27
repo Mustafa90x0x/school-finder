@@ -15,6 +15,7 @@ class AdsCampaign extends Model
         'organization_id',
         'name',
         'objective',
+        'campaign_type',
         'outcome',
         'branch_id',
         'academic_year_id',

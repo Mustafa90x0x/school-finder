@@ -3,7 +3,7 @@
      Google Fonts, meta/OG, favicon) plus SchoolPageLayout (skip link, single
      main landmark with header/footer siblings). Loads ONLY the eduhub CSS/JS
      build entries; the panel keeps resources/css/app.css untouched. --}}
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" class="overflow-x-hidden">
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -25,8 +25,8 @@
 
         @vite(['resources/css/eduhub.css', 'resources/js/eduhub.js'])
     </head>
-    <body>
-        <div class="school-page min-h-screen bg-background font-sans">
+    <body class="overflow-x-hidden">
+        <div class="school-page min-h-screen overflow-x-hidden bg-background font-sans" x-data="eduhubPage()">
             <a href="#main-content" class="skip-navigation">تخطي التنقل إلى المحتوى الرئيسي</a>
 
             @hasSection('header')
@@ -35,7 +35,7 @@
                 @include('eduhub.partials.header')
             @endif
 
-            <main id="main-content" tabindex="-1" aria-label="المحتوى الرئيسي">
+            <main id="main-content" tabindex="-1" aria-label="المحتوى الرئيسي" class="overflow-x-hidden">
                 {{-- واميض الإرسال بلا جافاسكربت: النجاح أو أول رسالة تحقق من الخادم. --}}
                 @if (session('eduhub_flash'))
                     <p role="status" class="mx-auto mt-6 w-fit max-w-xl rounded-xl border border-mint/40 bg-mint/10 px-4 py-3 text-center text-sm font-semibold text-navy">{{ session('eduhub_flash') }}</p>

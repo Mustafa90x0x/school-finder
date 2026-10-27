@@ -184,6 +184,9 @@ class OrgProfileController extends Controller
             'curriculum' => ['nullable', 'string', 'max:120'],
             'languages' => ['nullable', 'string', 'max:120'],
             'admission_status' => ['required', Rule::in(array_keys(config('m06.admission_statuses')))],
+            // ثلاث حالات: '0'|'1' قيمة؛ غياب الحقل = null (لم يُنشر) — §6.2:
+            // كلُّ ما يسقط من الاشتقاق يُكتب مصدرُه، والمجهول لا يُصنَّع.
+            'online_application_enabled' => ['nullable', Rule::in([0, 1, '0', '1', true, false])],
             'grades' => ['nullable', 'string', 'max:500'],
             'branch_ids' => ['nullable', 'array'],
             'branch_ids.*' => ['integer'],
@@ -201,6 +204,10 @@ class OrgProfileController extends Controller
         $data = $request->validateWithBag('m06_program_'.$program->id, self::programRules());
         $data['branch_ids'] = $data['branch_ids'] ?? [];
         $data['is_active'] = $request->boolean('is_active');
+        // ثلاث حالات: غياب الحقل في الطلب = سحب النشر (null)؛ صفحة الويب تُرسل الصفحة كاملة.
+        $data['online_application_enabled'] = $request->exists('online_application_enabled')
+            ? $request->boolean('online_application_enabled')
+            : null;
 
         return $this->attempt(fn () => $this->profile->saveProgram($request->user(), $program, $data), __('m06.programs.saved'), 'm06_program_'.$program->id);
     }

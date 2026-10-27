@@ -20,6 +20,8 @@ class OrganizationProgramResource extends Resource
             'curriculum' => $this->curriculum ?? null,
             'languages' => $this->languages ?? null,
             'admission_status' => $this->admission_status ?? 'open',
+            // نشر عام: null = لم يُنشر — العميل لا يصلح قيمة أبدًا من مجهول (§5.4).
+            'online_application_enabled' => $this->online_application_enabled,
             'grades' => array_values((array) ($this->grades ?? [])),
             'branch_ids' => array_map('intval', (array) ($this->branch_ids ?? [])),
             'description_en' => $this->description_en ?? null,

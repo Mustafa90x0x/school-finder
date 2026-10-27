@@ -16,6 +16,7 @@ class OrganizationProgram extends Model
         'curriculum',
         'languages',
         'admission_status',
+        'online_application_enabled',
         'grades',
         'branch_ids',
         'description_en',
@@ -27,6 +28,7 @@ class OrganizationProgram extends Model
             'grades' => 'array',
             'branch_ids' => 'array',
             'is_active' => 'boolean',
+            'online_application_enabled' => 'boolean',
         ];
     }
 

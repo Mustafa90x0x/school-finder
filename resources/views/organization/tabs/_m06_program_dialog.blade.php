@@ -40,6 +40,15 @@
                     </select>
                 </div>
                 <div><label for="p-cur-{{ $uid }}">{{ $p('f_curriculum') }}</label><input id="p-cur-{{ $uid }}" name="curriculum" value="{{ $val('curriculum') }}"></div>
+                <div>
+                    <label for="p-online-{{ $uid }}">{{ $p('f_online') }}</label>
+                    <div class="hint" id="p-online-h-{{ $uid }}">{{ $p('f_online_hint') }}</div>
+                    <select id="p-online-{{ $uid }}" name="online_application_enabled" aria-describedby="p-online-h-{{ $uid }}">
+                        <option value="" @selected($val('online_application_enabled') === null)>{{ $p('online_states.unpublished') }}</option>
+                        <option value="1" @selected($val('online_application_enabled') === true)>{{ $p('online_states.enabled') }}</option>
+                        <option value="0" @selected($val('online_application_enabled') === false)>{{ $p('online_states.disabled') }}</option>
+                    </select>
+                </div>
                 <div><label for="p-lang-{{ $uid }}">{{ $p('f_languages') }}</label><input id="p-lang-{{ $uid }}" name="languages" value="{{ $val('languages') }}" aria-describedby="p-lang-h-{{ $uid }}"><div class="hint" id="p-lang-h-{{ $uid }}">{{ $p('f_languages_hint') }}</div></div>
                 <div class="sm:col-span-2"><label for="p-gr-{{ $uid }}">{{ $p('f_grades') }}</label><input id="p-gr-{{ $uid }}" name="grades" value="{{ $grades }}" aria-describedby="p-gr-h-{{ $uid }}"><div class="hint" id="p-gr-h-{{ $uid }}">{{ $p('f_grades_hint') }}</div></div>
                 <fieldset class="sm:col-span-2">

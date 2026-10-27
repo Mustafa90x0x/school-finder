@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('module:M05')->prefix('seats')->name('seats.')->group(function () {
     // S01 مصفوفة المقاعد
     Route::patch('/matrix', [SeatActionController::class, 'updateMatrix'])->name('matrix.update');
+    Route::patch('/matrix/{capacity}/availability', [SeatActionController::class, 'updateAvailability'])->whereNumber('capacity')->name('matrix.availability');
     Route::get('/export', [SeatActionController::class, 'export'])->name('export');
 
     // S02 حجوزات المقاعد

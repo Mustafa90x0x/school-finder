@@ -135,9 +135,13 @@ window.Alpine = Alpine;
 // ---------------------------------------------------------------- drawer bus
 // src/lib/drawer-control.ts — any button can ask a mounted drawer to open.
 window.openDrawer = (id) => window.dispatchEvent(new CustomEvent('eduhub:open-drawer', { detail: id }));
-document.addEventListener('eduhub:open-drawer', (event) => {
+window.addEventListener('eduhub:open-drawer', (event) => {
     window.Alpine.store('drawers').open(event.detail);
 });
+
+// Page-wide root: Alpine's start() only walks [x-data] subtrees, so the bento
+// grid triggers (outside any feature x-data) need a page scope to be bound.
+Alpine.data('eduhubPage', () => ({}));
 
 Alpine.store('drawers', {
     current: null,

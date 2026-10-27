@@ -14,7 +14,11 @@ export default defineConfig(({ command }) => ({
     plugins: [
         tailwindcss(),
         laravel({
-            input: ['resources/css/app.css', 'resources/js/app.js', 'resources/css/eduhub.css', 'resources/js/eduhub.js'],
+            input: [
+                'resources/css/app.css', 'resources/js/app.js',
+                'resources/css/eduhub.css', 'resources/js/eduhub.js',
+                'resources/css/schools.css', 'resources/js/schools.js',
+            ],
             refresh: true,
         }),
     ],

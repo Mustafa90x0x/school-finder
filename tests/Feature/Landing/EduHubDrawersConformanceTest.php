@@ -170,6 +170,41 @@ class EduHubDrawersConformanceTest extends TestCase
         $this->assertSame(8, substr_count($html, 'هنتواصل معاك على'), 'رسالة النجاح تتكرر 8 مرات، مرة بكل درور');
     }
 
+    public function test_bento_cards_open_the_drawer_matching_the_reference(): void
+    {
+        $html = $this->homeHtml();
+
+        // المرجع (src/routes/index.tsx): كل بطاقة تبث openDrawer(href.slice(1)).
+        // البطاقة الأولى («Leads والاستفسارات») تفتح درور الاستفسارات وليس ملف المؤسسة.
+        $cards = [
+            ['Leads والاستفسارات', 'inquiries'],
+            ['القبول', 'admissions'],
+            ['المقاعد', 'seats'],
+            ['الإعلانات الذكية', 'ads'],
+            ['ملف المؤسسة', 'features'],
+            ['التقارير', 'reports'],
+            ['تطبيق الجوال', 'mobile-app'],
+        ];
+
+        $start = strpos($html, 'auto-rows-[minmax(150px,auto)]');
+        $this->assertNotFalse($start, 'شبكة الحلول غير موجودة');
+        $end = strpos($html, '</ul>', $start);
+        $grid = substr($html, $start, $end - $start);
+
+        $cursor = 0;
+        foreach ($cards as [$title, $signal]) {
+            $trigger = strpos($grid, "openDrawer('".$signal."')", $cursor);
+            $this->assertNotFalse($trigger, "بطاقة «{$title}» لا تبث عنصرها ولا مفتوح («{$signal}»)");
+            $titlePos = strpos($grid, $title, $trigger);
+            $this->assertNotFalse($titlePos, "عنوان «{$title}» خارج بطاقته التي تبث «{$signal}»");
+            $cursor = $trigger + 1;
+        }
+
+        // مواضع المرساة مطابقة للصفحة المرجعية: ملف المؤسسة يحمل id="institution-profile".
+        $this->assertStringContainsString('id="inquiries"', $grid);
+        $this->assertStringContainsString('id="institution-profile"', $grid);
+    }
+
     public function test_gallery_mocks_open_a_fullscreen_viewer(): void
     {
         $html = $this->homeHtml();

@@ -97,12 +97,13 @@
                         <th class="text-right">{{ __('m05.matrix.col_holds') }}</th>
                         <th class="text-right">{{ __('m05.matrix.col_available') }}</th>
                         <th class="text-right">{{ __('m05.matrix.col_occupancy') }}</th>
+                        <th class="text-right">{{ __('m05.matrix.col_availability') }}</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach ($matrix['groups'] as $group)
                         <tr class="bg-[#FAF8F4]">
-                            <td colspan="6" class="!py-3 font-semibold text-[13px]" x-text="groupHead(@js($group['stage']), @js($group['label']))">
+                            <td colspan="7" class="!py-3 font-semibold text-[13px]" x-text="groupHead(@js($group['stage']), @js($group['label']))">
                                 {{ __('m05.matrix.group_head', ['stage' => $group['label'], 'cap' => $group['approved'], 'reg' => $group['registered'], 'holds' => $group['holds'], 'free' => $group['available']]) }}
                             </td>
                         </tr>
@@ -150,6 +151,25 @@
                                     </div>
                                     <div class="text-xs text-muted mt-1" x-text="@js(__('m05.matrix.pct', ['pct' => '__P__'])).replace('__P__', pct({{ $c->id }}))">{{ __('m05.matrix.pct', ['pct' => $r['pct']]) }}</div>
                                 </td>
+                                <td>
+                                    {{-- حالة التوفّر المنشورة — حقل منفصل عن رقم المقاعد، يقرؤه المحرك العام لحظة العرض (§6.2). --}}
+                                    @if ($canRecord)
+                                        <form method="POST" action="{{ route('seats.matrix.availability', $c->id) }}"
+                                              class="flex items-center gap-1" onchange="this.submit()">
+                                            @csrf
+                                            @method('PATCH')
+                                            <select name="availability" class="sf-input !py-1 text-xs" :disabled="edit" title="{{ __('m05.availability.hint') }}"
+                                                    aria-label="{{ __('m05.matrix.col_availability') }} — {{ $c->grade }}">
+                                                <option value="" @selected(!$c->availability)>{{ __('m05.availability.none') }}</option>
+                                                @foreach (\App\Models\Capacity::AVAILABILITIES as $value)
+                                                    <option value="{{ $value }}" @selected($c->availability === $value)>{{ __('messages.finder.availability.' . $value) }}</option>
+                                                @endforeach
+                                            </select>
+                                        </form>
+                                    @else
+                                        <span class="text-xs text-muted">{{ $c->availability ? $c->availability_label : __('m05.availability.none') }}</span>
+                                    @endif
+                                </td>
                             </tr>
                         @endforeach
                     @endforeach
@@ -159,6 +179,7 @@
                         <td><span class="bidi-ltr">{{ $matrix['totals']['registered'] }}</span></td>
                         <td><span class="bidi-ltr">{{ $matrix['totals']['holds'] }}</span></td>
                         <td><span class="bidi-ltr" x-text="totals().free">{{ $matrix['totals']['available'] }}</span></td>
+                        <td></td>
                         <td></td>
                     </tr>
                 </tbody>

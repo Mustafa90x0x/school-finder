@@ -406,4 +406,13 @@ return [
             'resolved' => 'Entitlement resolved with documented proof',
         ],
     ],
+
+    'availability' => [
+        'invalid' => 'Invalid availability value — allowed: available, limited, full, waitlist, or unpublished',
+        'saved_flash' => 'Availability saved and recorded in the audit log',
+        'unpublished_flash' => 'Availability unpublished and recorded in the audit log',
+        'col_availability' => 'Availability (public label)',
+        'none' => 'Unpublished',
+        'hint' => 'Published availability for the public site — separate from seat count; no automatic threshold derives it',
+    ],
 ];

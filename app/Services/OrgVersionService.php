@@ -31,7 +31,7 @@ class OrgVersionService
 
     private const BRANCH_FIELDS = ['public_description', 'public_description_en', 'reception_hours', 'cover_media_id'];
 
-    private const PROGRAM_FIELDS = ['name', 'stage', 'curriculum', 'languages', 'admission_status', 'grades', 'branch_ids', 'description', 'description_en', 'is_active', 'sort'];
+    private const PROGRAM_FIELDS = ['name', 'stage', 'curriculum', 'languages', 'admission_status', 'online_application_enabled', 'grades', 'branch_ids', 'description', 'description_en', 'is_active', 'sort'];
 
     private const FACILITY_FIELDS = ['name', 'type', 'kind', 'branch_ids', 'capacity', 'status', 'status_note', 'notes', 'sort'];
 

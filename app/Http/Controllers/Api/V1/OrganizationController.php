@@ -222,6 +222,8 @@ class OrganizationController extends ApiController
             'curriculum' => ['nullable', 'string', 'max:120'],
             'languages' => ['nullable', 'string', 'max:120'],
             'admission_status' => ['nullable', Rule::in(array_keys(config('m06.admission_statuses')))],
+            // نشر عام: التقديم الإلكتروني للبرنامج — بلاغ قيمه لمحرك زرّ الملف العام.
+            'online_application_enabled' => ['nullable', 'boolean'],
             'grades' => ['nullable', 'array', 'max:30'],
             'grades.*' => ['string', 'max:60'],
             'branch_ids' => ['nullable', 'array'],
