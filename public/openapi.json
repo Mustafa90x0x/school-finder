@@ -10600,6 +10600,10 @@
                                         "x-rule-expression": "Rule::in(array_keys(config('m06.admission_statuses')))",
                                         "description": "قاعدة تُقيَّم وقت التشغيل — قيمها من config() ولا تُقرأ وقت التوليد."
                                     },
+                                    "online_application_enabled": {
+                                        "nullable": true,
+                                        "type": "boolean"
+                                    },
                                     "grades": {
                                         "nullable": true,
                                         "type": "array",
@@ -21266,6 +21270,10 @@
                         "type": "number",
                         "format": "decimal"
                     },
+                    "campaign_type": {
+                        "nullable": true,
+                        "type": "string"
+                    },
                     "channels": {
                         "nullable": true,
                         "oneOf": [
@@ -22023,6 +22031,10 @@
                     "approved": {
                         "nullable": false,
                         "type": "integer"
+                    },
+                    "availability": {
+                        "nullable": true,
+                        "type": "string"
                     },
                     "branch": {
                         "type": "object",
@@ -23192,6 +23204,10 @@
                     "name": {
                         "nullable": false,
                         "type": "string"
+                    },
+                    "online_application_enabled": {
+                        "nullable": true,
+                        "type": "boolean"
                     },
                     "organization_id": {
                         "nullable": false,

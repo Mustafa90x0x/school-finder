@@ -49,10 +49,11 @@
 
 - مفتاحا «قائمة الانتظار» و«تاريخ فتح التسجيل» (M11 S04) إعدادات مجموعة
   `admissions` في جدول الإعدادات، فلا عمودين لهما في هذا الـ migration.
-- فجوة عقد موثقة: `public/openapi.json` يغطي مسارات الموبايل الجديدة
+- فجوة العقد سُدّت: `public/openapi.json` يغطي مسارات الموبايل الجديدة
   (`/leads/{id}/templates` · `/templates/{template}/send` · `/visits/{id}/remind`)
-  ويغطي `POST /organization/programs`، لكن **لا يوصف `online_application_enabled`**
-  في جسم طلب ذلك المسار رغم قبول المتحكم له — يُضاف عند التجديد القادم للعقد.
+  ويصف `online_application_enabled` في جسم طلب `POST /organization/programs`
+  (`php artisan api:openapi --pretty` — أُعيد التوليد بعد أن كان العقد
+  على القرص سابقًا لتعديل المتحكم).
 - الحقول الثلاثة تخدم واجهات ولي الأمر (الموقع العام الآن، ومنصة ولي
   الأمر لاحقًا — `docs/GUARDIAN_PLATFORM.md`)؛ قراءتها في API للهاتف
   تُضاف عند أول شاشة هاتف تحتاجها، لا استباقًا.
