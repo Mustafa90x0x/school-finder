@@ -24,7 +24,7 @@
 - `DashboardService::work` — `inquiries.{open, waiting_us, needs_first_reply, unassigned, oldest_open_at}`،
   `unassigned.{oldest_created_at, oldest_idle_at, oldest_idle_days}`، `overdue.by_member[]`.
 - `InquiryResource` — `assignee`، `last_message`، `last_inbound_at`، `reply_window_hours`.
-- `OpportunityBriefResource` — `reference`، `phone`، `guardian_name`، `guardian_relation`، `contact_name`، `guardian_role_label`، `assignee`.
+- `OpportunityBriefResource` — `reference`، `phone`، `guardian_name`، `guardian_relation`، `contact_name`، `guardian_role_label`، `assigned_to`، `assignee`.
 - `VisitResource` — `actions` (من `VisitService::actionStates`) و`can_remind`.
 - `VisitController` — تبويبا `tomorrow` و`day_after` وعدّاداهما.
 - `LeadController::activity` — `label` و`change` لكل حدث تدقيق.
@@ -32,6 +32,35 @@
   الصلاحية مزدوجة: صلاحية السجل (`m02.record` / `m03.record`) **و** صلاحية التواصل كما في `POST /communications/send` —
   عرض القوالب `m12.screen`، والإرسال والتذكير `m12.record`.
 - اختبار: `tests/Feature/M03/MobileAppApiTest.php`.
+
+## حقول النشر العام (migration `0122_01_00_000000_add_public_cta_fields`)
+
+ثلاثة أعمدة أُضيفت لخدمة «الموقع العام» (`docs/SITE_PUBLIC.md`) وكل حقل
+مالكه شاشة في اللوحة، و`null` فيها يعني دائمًا «لم تُنشر» — لا قيمة
+مشتقة ولا افتراض:
+
+| الحقل | المالك | القيم | واجهة الكتابة الحالية | واجهة القراءة في API |
+|---|---|---|---|---|
+| `capacities.availability` | M05 — سجل الفرع + العام + الصف | `available\|limited\|full\|waitlist`، `null` = لم تُنشر | **اللوحة web فقط**: `PATCH /seats/matrix/{capacity}/availability` (`SeatActionController@updateAvailability` → `SeatService::updateAvailability`) — سحب النشر بإرسال قيمة فارغة | **غير متاحة بعد**: `GET /seats/matrix` في M05 API لا يُعيدها حتى الآن (يلمّ إن لزم للهاتف) |
+| `organization_programs.online_application_enabled` | M06 S04 — تفاصيل البرنامج | boolean، `null` = لم يُنشر | **مقبولة في API عند الإنشاء**: `POST /organization/programs` (`OrganizationController@storeProgram` — `routes/api.php:395`)؛ أما `PATCH /organization/programs/{id}` في API فيقبل `is_active` فقط | تُعاد في `OrganizationProgramResource` |
+| `ads_campaigns.campaign_type` | M07 — استهداف مواضع الرئيسية | نوع الحملة، `null` = حملة مجهولة النوع (لا تُعرض في الموقع العام) | **لا واجهة تُسنده بعد**: `CampaignController` في API لا يقبل الحقل — **نقطة مفتوحة** | يُقرأ داخليًا في `SchoolsPublic` فقط (بوابة عرض حملات M07) |
+
+ملاحظات:
+
+- مفتاحا «قائمة الانتظار» و«تاريخ فتح التسجيل» (M11 S04) إعدادات مجموعة
+  `admissions` في جدول الإعدادات، فلا عمودين لهما في هذا الـ migration.
+- فجوة عقد موثقة: `public/openapi.json` يغطي مسارات الموبايل الجديدة
+  (`/leads/{id}/templates` · `/templates/{template}/send` · `/visits/{id}/remind`)
+  ويغطي `POST /organization/programs`، لكن **لا يوصف `online_application_enabled`**
+  في جسم طلب ذلك المسار رغم قبول المتحكم له — يُضاف عند التجديد القادم للعقد.
+- الحقول الثلاثة تخدم واجهات ولي الأمر (الموقع العام الآن، ومنصة ولي
+  الأمر لاحقًا — `docs/GUARDIAN_PLATFORM.md`)؛ قراءتها في API للهاتف
+  تُضاف عند أول شاشة هاتف تحتاجها، لا استباقًا.
+
+## وثائق ذات صلة
+
+- `docs/SITE_PUBLIC.md` — قواعد المنشور العام الذي تقرأه الموقع العام (وواقي نقطة التبديل).
+- `docs/GUARDIAN_PLATFORM.md` — مرجع بدء منصة ولي الأمر داخل المشروع نفسه (تستهلك نفس `/api/v1`).
 
 بعد سحب التغييرات في الخادم:
 
