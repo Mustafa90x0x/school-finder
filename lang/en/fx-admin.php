@@ -71,6 +71,8 @@ return array (
     'capacity.changed' => 'Capacity · changed',
     'capacity.changed_exception' => 'Capacity · changed exception',
     'capacity.profile_changed' => 'Capacity · profile changed',
+    'capacity.availability_changed' => 'Capacity · availability changed',
+    'capacity.availability_unpublished' => 'Capacity · availability unpublished',
     'seat.registered' => 'Seat · registered',
     'seat.hold_created' => 'Seat · hold created',
     'seat.hold_extended' => 'Seat · hold extended',

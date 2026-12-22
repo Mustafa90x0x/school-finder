@@ -25,3 +25,6 @@ yarn-error.log
 /public/storage
 /database/verify.sqlite
 /database/app.sqlite
+# Local database dumps and design archives (never committed)
+/database/*.sql
+/*.zip

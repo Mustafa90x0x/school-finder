@@ -84,6 +84,8 @@ return [
         'capacity.changed' => 'تعديل سعة',
         'capacity.changed_exception' => 'تعديل سعة باستثناء',
         'capacity.profile_changed' => 'تعديل ملف السعة',
+        'capacity.availability_changed' => 'تعديل حالة التوفّر',
+        'capacity.availability_unpublished' => 'سحب نشر حالة التوفّر',
         'seat.registered' => 'تسجيل مقعد',
         'seat.hold_created' => 'حجز مقعد',
         'seat.hold_extended' => 'تمديد حجز مقعد',
